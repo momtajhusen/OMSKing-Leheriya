@@ -468,22 +468,26 @@ async function claimNext() {
   const claim = {
     $set: { status: 'running', startedAt: now, lockedAt: now },
   };
-  // Order pulls first — Sync / page refresh must not wait behind inventory floods.
+  const due = {
+    status: 'queued',
+    $or: [{ nextRunAt: null }, { nextRunAt: { $lte: now } }],
+  };
+  // 1) Shopify/Myntra webhooks first — Shipway-style realtime; must not wait behind pulls.
+  const webhook = await IntegrationJob.findOneAndUpdate(
+    { ...due, jobType: 'webhook_dispatch' },
+    claim,
+    { sort: { createdAt: 1 }, new: true },
+  ).setOptions({ skipTenantFilter: true });
+  if (webhook) return webhook;
+  // 2) Order pulls next — Sync / page refresh must not wait behind inventory floods.
   const orderPull = await IntegrationJob.findOneAndUpdate(
-    {
-      status: 'queued',
-      jobType: 'orders_pull',
-      $or: [{ nextRunAt: null }, { nextRunAt: { $lte: now } }],
-    },
+    { ...due, jobType: 'orders_pull' },
     claim,
     { sort: { createdAt: 1 }, new: true },
   ).setOptions({ skipTenantFilter: true });
   if (orderPull) return orderPull;
   return IntegrationJob.findOneAndUpdate(
-    {
-      status: 'queued',
-      $or: [{ nextRunAt: null }, { nextRunAt: { $lte: now } }],
-    },
+    due,
     claim,
     { sort: { createdAt: 1 }, new: true },
   ).setOptions({ skipTenantFilter: true });
@@ -690,6 +694,7 @@ module.exports = {
   listPlatformJobs,
   requeueJob,
   toJobDto,
+  claimNext,
   recoverStuck,
   processDueJobs,
   queueEngine,
