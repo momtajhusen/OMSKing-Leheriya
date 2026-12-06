@@ -115,7 +115,7 @@ test('an unmapped order line can be mapped to a Master SKU right inside the orde
 });
 
 test('Map SKU modal can create a new Master SKU when the catalog has none yet', () => {
-  assert.match(page, /Create & map/);
+  assert.match(page, /New Master SKU/);
   assert.match(page, /createMaster:\s*true/);
   assert.match(page, /createMaster/);
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');

@@ -1362,7 +1362,7 @@ export default function OrderDetailPage() {
         open={Boolean(mapItem)}
         onOpenChange={(open) => { if (!open) setMapItem(null); }}
         title={`Map ${mapItem?.sku || 'SKU'}`}
-        description="Link this channel SKU to a Master SKU, or create a new one here if Shopify never made it. Every open order with this SKU is updated."
+        description="Link this channel SKU to a Master SKU, or create a new Master SKU here if it is not in the catalog yet. Every open order with this SKU is updated."
         footer={
           <>
             <Button variant="outline" onClick={() => setMapItem(null)}>Cancel</Button>
@@ -1371,7 +1371,7 @@ export default function OrderDetailPage() {
               disabled={busy === 'map' || busy === 'map-create'}
               onClick={() => saveMap({ createMaster: true })}
             >
-              {busy === 'map-create' ? 'Creating…' : 'Create & map'}
+              {busy === 'map-create' ? 'Creating…' : 'New Master SKU'}
             </Button>
             <Button disabled={busy === 'map' || busy === 'map-create' || !mapCode.trim()} onClick={() => saveMap()}>
               {busy === 'map' ? 'Mapping…' : 'Map SKU'}
@@ -1386,7 +1386,7 @@ export default function OrderDetailPage() {
             list="map-master-sku-list"
             value={mapCode}
             onChange={(e) => setMapCode(e.target.value)}
-            placeholder="Existing code, or a new code for Create & map"
+            placeholder="Existing code, or a new code for New Master SKU"
             autoFocus
           />
           <datalist id="map-master-sku-list">
@@ -1396,7 +1396,7 @@ export default function OrderDetailPage() {
           </datalist>
           {mapItem?.name && <div className="text-xs text-muted-foreground">Order line: {mapItem.name}</div>}
           <p className="text-xs text-muted-foreground">
-            No Master SKU yet? Type a new code (or leave blank) and press Create & map — OMS makes the Master SKU from this line.
+            Catalog mein Master SKU nahi hai? Naya code likho (ya blank chhodo) aur <strong>New Master SKU</strong> dabao — OMS is line se Master SKU bana ke map kar dega.
           </p>
         </div>
       </Modal>
