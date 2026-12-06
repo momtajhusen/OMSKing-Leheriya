@@ -156,6 +156,60 @@ test('the order map-SKU route needs order edit and catalog edit permission', () 
   assert.match(routes, /router\.post\('\/:orderId\/map-sku', \.\.\.edit, requirePermission\('catalog\.edit'\), asyncHandler\(orders\.mapItemSku\)\)/);
 });
 
+test('mapping a LINE-/custom Shopify title links later open orders with the same title', async () => {
+  const tenant = await Tenant.create({ name: 'Title map', slug: `tmap-${Date.now()}`, kind: 'merchant' });
+  const title = 'Premium Modal Silk Dupatta - Hand Dyed';
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-19180359745629',
+    channel: 'Shopify',
+    status: 'New',
+    paymentMode: 'COD',
+    total: 49980,
+    customer: 'B2B Buyer',
+    items: [{ name: title, sku: 'LINE-51799922802781', qty: 20, price: 2499 }],
+    subOrders: Array.from({ length: 20 }, (_, i) => ({
+      id: `SHP-19180359745629-${i + 1}`, index: i + 1, sku: 'LINE-51799922802781', title, qty: 1, price: 2499,
+    })),
+  });
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-NEXT-CUSTOM',
+    channel: 'Shopify',
+    status: 'New',
+    paymentMode: 'COD',
+    total: 2499,
+    customer: 'Next Buyer',
+    items: [{ name: title, sku: 'LINE-99900011122233', qty: 1, price: 2499 }],
+    subOrders: [{ id: 'SHP-NEXT-CUSTOM-1', index: 1, sku: 'LINE-99900011122233', title, qty: 1, price: 2499 }],
+  });
+
+  const out = await call(tenant, orders.mapItemSku, {
+    params: { orderId: 'SHP-19180359745629' },
+    body: { sku: 'LINE-51799922802781', masterSkuCode: 'LEH-DUP-MODAL', createMaster: true },
+  });
+  assert.equal(out.data.mappingFailed, false);
+  assert.notEqual(out.data.status, 'Unfulfillable');
+
+  const master = await MasterSku.findOne({ tenantId: tenant._id, code: 'LEH-DUP-MODAL' });
+  assert.ok(master);
+  assert.match(master.name, /Premium Modal Silk Dupatta/i);
+
+  const listing = await SkuMapping.findOne({ tenantId: tenant._id, channel: 'shopify', masterSkuId: master._id });
+  assert.ok(listing);
+  assert.match(String(listing.channelSkuCode), /CUSTOM-PREMIUM-MODAL-SILK-DUPATTA-HAND-DYED|LINE-51799922802781/);
+  assert.match(String(listing.channelVariantId), /title:PREMIUM-MODAL|51799922802781/);
+
+  const first = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-19180359745629' });
+  assert.equal(String(first.items[0].masterSkuId), String(master._id));
+  assert.equal(first.items[0].sku, 'CUSTOM-PREMIUM-MODAL-SILK-DUPATTA-HAND-DYED');
+
+  const next = await call(tenant, orders.getOrder, { params: { orderId: 'SHP-NEXT-CUSTOM' } });
+  assert.equal(next.data.mappingFailed, false, 'same-title open order must leave Unfulfillable after map');
+  assert.notEqual(next.data.status, 'Unfulfillable');
+  assert.equal(String(next.data.items[0].masterSkuId), String(master._id));
+});
+
 test('createMaster makes a new Master SKU from the order line when none exists yet', async () => {
   const tenant = await Tenant.create({ name: 'Create map', slug: `cmap-${Date.now()}`, kind: 'merchant' });
   await unmappedOrder(tenant, 'SHP-CREATE-1', 'VAR-44496839588061');

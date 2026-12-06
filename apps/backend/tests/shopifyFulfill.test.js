@@ -66,6 +66,51 @@ test('fulfillOrder releases on_hold then creates fulfillment with tracking', asy
   assert.ok(calls.some((c) => c.url.includes('/fulfillment_orders/77/release_hold.json')));
   const create = calls.find((c) => c.url.endsWith('/fulfillments.json'));
   assert.equal(create.body.fulfillment.tracking_info.number, 'AWB-1');
+  assert.match(create.body.fulfillment.tracking_info.url, /delhivery\.com\/track\/package\/AWB-1/);
+  assert.doesNotMatch(create.body.fulfillment.tracking_info.url, /track\.delhivery\.com/);
+});
+
+test('fulfillOrder falls back to GraphQL FOs when REST returns empty', async () => {
+  const calls = [];
+  const request = async (method, url, opts = {}) => {
+    calls.push({ method, url, body: opts.body });
+    if (url.includes('/fulfillment_orders.json')) {
+      return { status: 200, text: JSON.stringify({ fulfillment_orders: [] }) };
+    }
+    if (url.includes('/graphql.json')) {
+      return {
+        status: 200,
+        text: JSON.stringify({
+          data: {
+            order: {
+              fulfillmentOrders: {
+                nodes: [{
+                  id: 'gid://shopify/FulfillmentOrder/991',
+                  status: 'OPEN',
+                  assignedLocation: { name: 'Offline Shop', location: { id: 'gid://shopify/Location/1', name: 'Offline Shop' } },
+                  supportedActions: [{ action: 'CREATE_FULFILLMENT' }],
+                }],
+              },
+            },
+          },
+        }),
+      };
+    }
+    if (url.endsWith('/fulfillments.json') && method === 'POST') {
+      return { status: 200, text: JSON.stringify({ fulfillment: { id: 77 } }) };
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  const result = await shopify.fulfillOrder(shopCreds, {
+    orderId: '9001',
+    trackingNumber: 'AWB-GQL',
+    company: 'Delhivery',
+    request,
+  });
+  assert.equal(result.fulfillmentId, '77');
+  assert.ok(calls.some((c) => c.url.includes('/graphql.json')));
+  const create = calls.find((c) => c.url.endsWith('/fulfillments.json') && c.method === 'POST');
+  assert.equal(create.body.fulfillment.line_items_by_fulfillment_order[0].fulfillment_order_id, '991');
 });
 
 test('fulfillOrder explains missing merchant_managed scopes when FO list is empty', async () => {
@@ -194,5 +239,12 @@ test('Generate Label & Invoice retries Shopify fulfill when AWB already exists',
   const src = fs.readFileSync(path.join(__dirname, '../src/controllers/orders.controller.js'), 'utf8');
   const fn = src.slice(src.indexOf('async function generateLabelInvoice'), src.indexOf('async function cancelLabel'));
   assert.match(fn, /syncShopifyFulfillment/);
-  assert.match(fn, /AWB already booked|Shopify was missed|shopify/i);
+  assert.match(fn, /Cancel the label first|assertCourierMatchesBooked|courier/i);
+});
+
+test('Generate Label refuses a different courier when an AWB is already booked', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/controllers/orders.controller.js'), 'utf8');
+  assert.match(src, /assertCourierMatchesBooked/);
+  assert.match(src, /Cancel the label first/);
+  assert.match(src, /Choose a courier before generating the label/);
 });

@@ -11,6 +11,43 @@ function slugPart(value) {
     .replace(/-+$/g, '');
 }
 
+/** Long title slug for stable CUSTOM-* channel codes (Shopify draft/custom lines). */
+function titleSlug(value, max = 48) {
+  return String(value || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, max)
+    .replace(/-+$/g, '');
+}
+
+function customSkuFromTitle(title) {
+  const slug = titleSlug(title);
+  return slug ? `CUSTOM-${slug}` : '';
+}
+
+function isEphemeralChannelSku(sku) {
+  return /^(LINE|CUSTOM|VAR|PROD)-/i.test(String(sku || '').trim());
+}
+
+/** Prefer real variant/product id; else title key so LINE-* orders share one mapping. */
+function stableChannelVariantId(item = {}) {
+  const variant = String(item.channelVariantId || '').trim();
+  if (variant) return variant;
+  const product = String(item.channelProductId || '').trim();
+  if (product) return `prod:${product}`;
+  const slug = titleSlug(item.name || item.title || item.channelTitle);
+  if (slug) return `title:${slug}`;
+  return String(item.sku || '').trim();
+}
+
+function stableChannelSkuCode(item = {}) {
+  const sku = String(item.sku || '').trim();
+  if (sku && !/^LINE-/i.test(sku)) return sku;
+  const custom = customSkuFromTitle(item.name || item.title || item.channelTitle);
+  return custom || sku;
+}
+
 function attrsToParts(attrs = {}) {
   const obj = attrs instanceof Map ? Object.fromEntries(attrs) : attrs;
   return ['color', 'size', 'design', 'fabric']
@@ -83,5 +120,10 @@ module.exports = {
   normalizeBarcode,
   normalizeChannel,
   slugPart,
+  titleSlug,
+  customSkuFromTitle,
+  isEphemeralChannelSku,
+  stableChannelVariantId,
+  stableChannelSkuCode,
   assertHsnCode,
 };

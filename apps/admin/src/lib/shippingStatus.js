@@ -114,10 +114,12 @@ export function amazonLabelStep(order) {
 
 const DEFAULT_COURIER = { code: 'delhivery', name: 'Delhivery', api: true };
 
-/** Couriers offered at label time (this company's enabled ones, Delhivery first) and the picked one; unknown codes fall back to Delhivery. */
+/** Couriers offered at label time. Empty `code` means no selection yet — caller must force an explicit pick. */
 export function courierChoice(couriers, code) {
   const list = couriers?.length ? couriers : [DEFAULT_COURIER];
-  return { list, picked: list.find((courier) => courier.code === code) || list[0] };
+  const want = String(code || '').trim();
+  if (!want) return { list, picked: null };
+  return { list, picked: list.find((courier) => courier.code === want) || null };
 }
 
 /** Courier dropdown label — name only (rates stay under the field via rateNote). */
@@ -133,9 +135,10 @@ export function rateNote(courier, pack) {
   return `Estimated ₹${est.amount} for ${est.chargeableKg} kg (${est.slabs} × 0.5 kg). Rate card from Settings › Couriers; the courier bills the final amount.`;
 }
 
-/** Label request body: Delhivery is booked by API ({}); any other courier sends its code and the AWB from its portal. */
+/** Label request body: always includes the chosen courier code (never silent Delhivery default). */
 export function labelRequest(picked, awb) {
-  if (picked.api) return { body: picked.code === 'delhivery' ? {} : { courier: picked.code } };
+  if (!picked?.code) return { error: 'Choose a courier' };
+  if (picked.api) return { body: { courier: picked.code } };
   const tracking = String(awb || '').trim();
   if (!tracking) return { error: `Enter the ${picked.name} AWB` };
   return { body: { courier: picked.code, awb: tracking } };

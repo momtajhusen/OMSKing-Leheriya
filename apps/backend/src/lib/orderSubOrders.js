@@ -297,6 +297,7 @@ function formatLabelDate(value) {
   const d = value ? new Date(value) : new Date();
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }
@@ -370,17 +371,24 @@ function packingSlipModel(order, subOrderId) {
   };
 }
 
+function lineGstAmount(tax) {
+  const cgst = Number(tax?.cgst) || 0;
+  const sgst = Number(tax?.sgst) || 0;
+  const igst = Number(tax?.igst) || 0;
+  const total = cgst + sgst + igst;
+  return total > 0 ? total.toFixed(2) : '—';
+}
+
 function packingSlipSheet(model, order) {
   const productRows = model.taxLines.map(({ item, tax }, index) => {
     const name = item.name || item.title || 'Item';
     const sku = item.sku ? ` (SKU:${item.sku})` : '';
     const qty = Math.max(1, Number(item.qty) || 1);
-    const igst = Number(tax?.igst) || 0;
     return `<tr>
       <td class="c">${index + 1}</td>
       <td>${escapeHtml(name)}${escapeHtml(sku)}</td>
       <td class="c">${qty}</td>
-      <td class="r">${igst ? igst.toFixed(2) : '—'}</td>
+      <td class="r">${lineGstAmount(tax)}</td>
     </tr>`;
   }).join('') || `<tr><td class="c">1</td><td>—</td><td class="c">1</td><td class="r">—</td></tr>`;
 
@@ -413,7 +421,7 @@ function packingSlipSheet(model, order) {
     <div class="row items-row">
       <table class="items">
         <thead>
-          <tr><th class="c">#</th><th>Product Name &amp; SKU</th><th class="c">Qty</th><th class="r">IGST</th></tr>
+          <tr><th class="c">#</th><th>Product Name &amp; SKU</th><th class="c">Qty</th><th class="r">GST</th></tr>
         </thead>
         <tbody>${productRows}</tbody>
       </table>
@@ -484,7 +492,7 @@ const PACK_STYLES = `
       font-family: Arial, Helvetica, sans-serif; }
     /* Fixed 4×6 box. Sheet is absolute so tall content cannot create a blank page 2 in Chrome.
        Only break BEFORE the next .page when Label+Invoice has two sheets. */
-    .page { width: 4in; height: 6in; position: relative; overflow: hidden;
+    .page { width: 4in; height: 6in; max-height: 6in; position: relative; overflow: hidden;
       page-break-after: avoid; break-after: avoid;
       page-break-before: auto; break-before: auto;
       page-break-inside: avoid; break-inside: avoid; }
@@ -527,6 +535,7 @@ const PACK_STYLES = `
       html, body {
         width: 4in !important; height: auto !important;
         margin: 0 !important; padding: 0 !important; overflow: hidden !important;
+        -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
       }
       .page {
         width: 4in !important; height: 6in !important; max-height: 6in !important;
@@ -543,6 +552,7 @@ const PACK_STYLES = `
         position: absolute !important; inset: 0.06in !important;
         overflow: hidden !important;
       }
+      table.items th { background: #f3f3f3 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
 `;
 
@@ -551,11 +561,16 @@ const PACK_STYLES = `
  * Layout: brand + ship-to, courier AWB barcode, PREPAID|COD + meta, order items, return + GSTIN.
  * Pass { withInvoice: true } for Shipway-style Label + Invoice on two 4×6 pages.
  */
+function printDocBase(channelNo) {
+  const base = String(channelNo || 'order').replace(/^#/, '').replace(/[^\w.-]+/g, '-') || 'order';
+  return base;
+}
+
 function labelHtml(order, subOrderId, { withInvoice = false } = {}) {
   const model = packingSlipModel(order, subOrderId);
-  const title = withInvoice
-    ? `Label+Invoice ${model.channelNo}`
-    : `Label ${model.channelNo} · ${model.awb}`;
+  const base = printDocBase(model.channelNo);
+  // Chrome "Save as PDF" uses <title> as the default filename.
+  const title = withInvoice ? `${base}-label-invoice` : `${base}-label`;
   const pages = [
     `<div class="page">${packingSlipSheet(model, order)}</div>`,
     ...(withInvoice ? [`<div class="page">${compactInvoiceSheet(model, order)}</div>`] : []),

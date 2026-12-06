@@ -259,7 +259,7 @@ test('cancelling a Shopify label returns the order to unfulfilled', async () => 
   await cancelShopifyLabel(tenant._id, 'SHP-CANCEL', { releaseReserve: false, deps });
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-CANCEL' });
   const shipment = await Shipment.findOne({ tenantId: tenant._id, orderNo: 'SHP-CANCEL' });
-  assert.equal(order.status, 'New');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal(order.awb, '');
   assert.equal(shipment.status, 'cancelled');
   assert.equal(shop.calls.some((call) => String(call.url).includes('/fulfillments/88/cancel.json')), true);

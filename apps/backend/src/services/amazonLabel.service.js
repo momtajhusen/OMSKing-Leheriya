@@ -43,7 +43,7 @@ const bookedLabel = (tenantId, orderNo) => skip(Shipment.findOne({ tenantId, ord
 async function labelOne(tenantId, order, session) {
   const existing = await bookedLabel(tenantId, order.orderNo);
   if (existing) return existing;
-  const pack = await orderPackage(tenantId, order.items || []);
+  const pack = await orderPackage(tenantId, order);
   if (!(pack.weightGrams > 0 && pack.lengthCm > 0 && pack.breadthCm > 0 && pack.heightCm > 0)) {
     throw refuse('Package weight and size are missing for this order. Set them on the order items or in Settings › Package defaults. Amazon was not called.');
   }

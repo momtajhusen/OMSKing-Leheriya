@@ -31,7 +31,7 @@ const tenantSchema = new mongoose.Schema({
     channels: { type: [String], default: [] },
     skuPrefix: { type: String, default: '' },
     storefrontUrl: { type: String, default: '' },
-    inventoryAuthority: { type: String, enum: ['oms', 'shopify'], default: 'oms' },
+    inventoryAuthority: { type: String, enum: ['oms', 'shopify', 'off'], default: 'oms' },
     warehouseLinksCustom: { type: Boolean, default: false },
     packageDefaults: {
       weightKg: { type: Number, default: 0.45 },

@@ -183,6 +183,7 @@ function paymentPublic(doc) {
 }
 
 function payLine(payment) {
+  if (!payment || typeof payment !== 'object') return '';
   const parts = [];
   if (payment.upiId) parts.push(`UPI ${payment.upiId}`);
   if (payment.accountName) parts.push(payment.accountName);

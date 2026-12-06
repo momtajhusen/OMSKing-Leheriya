@@ -573,7 +573,29 @@ function foStatus(fo) {
 
 function isOpenFo(fo) {
   const status = foStatus(fo);
-  return status === 'open' || status === 'in_progress' || status === 'scheduled';
+  // incomplete / unsubmitted still accept a merchant fulfillment with tracking on many draft-origin orders.
+  return status === 'open' || status === 'in_progress' || status === 'scheduled'
+    || status === 'incomplete' || status === 'unsubmitted';
+}
+
+/** Public courier tracking page (no seller login). Prefer www over track.* API hosts. */
+function trackingUrlFor(company, trackingNumber) {
+  const awb = encodeURIComponent(String(trackingNumber || '').trim());
+  if (!awb) return '';
+  const who = String(company || '');
+  if (/delhivery/i.test(who)) return `https://www.delhivery.com/track/package/${awb}`;
+  if (/blue\s*dart|bluedart/i.test(who)) return `https://www.bluedart.com/tracking/${awb}`;
+  if (/shree\s*maruti|maruti/i.test(who)) return `https://www.shreemaruticourier.com/track-shipment/?awb=${awb}`;
+  if (/amazon/i.test(who)) return `https://www.amazon.in/progress-tracker/package?trackingId=${awb}`;
+  return '';
+}
+
+function trackingInfo(trackingNumber, company) {
+  const number = String(trackingNumber || '').trim();
+  const info = { number, company: company || 'Delhivery' };
+  const url = trackingUrlFor(info.company, number);
+  if (url) info.url = url;
+  return info;
 }
 
 function shopifyErrorText(text, status) {
@@ -602,6 +624,76 @@ async function listFulfillmentOrders(request, shop, orderId, headers) {
     throw err;
   }
   return JSON.parse(listed.text || '{}').fulfillment_orders || [];
+}
+
+/** GraphQL FO list — catches draft-origin / location cases where REST returns an empty array despite scopes. */
+async function listFulfillmentOrdersGraphql(request, shop, orderId, headers) {
+  try {
+    const gid = `gid://shopify/Order/${orderId}`;
+    const res = await request('POST', `https://${shop}/admin/api/2024-10/graphql.json`, {
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: `query ($id: ID!) {
+          order(id: $id) {
+            fulfillmentOrders(first: 20) {
+              nodes {
+                id
+                status
+                requestStatus
+                assignedLocation { name location { id name } }
+                supportedActions { action }
+              }
+            }
+          }
+        }`,
+        variables: { id: gid },
+      }),
+    });
+    if (res.status < 200 || res.status >= 300) return [];
+    const body = JSON.parse(res.text || '{}');
+    const nodes = body?.data?.order?.fulfillmentOrders?.nodes || [];
+    return nodes.map((node) => {
+      const numericId = String(node.id || '').match(/FulfillmentOrder\/(\d+)/)?.[1] || '';
+      return {
+        id: numericId || node.id,
+        status: String(node.status || '').toLowerCase(),
+        request_status: String(node.requestStatus || '').toLowerCase(),
+        assigned_location: {
+          name: node.assignedLocation?.name || node.assignedLocation?.location?.name || '',
+          location_id: String(node.assignedLocation?.location?.id || '').match(/Location\/(\d+)/)?.[1] || '',
+        },
+        supported_actions: (node.supportedActions || []).map((row) => String(row.action || row || '').toLowerCase()),
+      };
+    }).filter((fo) => fo.id);
+  } catch {
+    return [];
+  }
+}
+
+async function tryReleaseHold(request, shop, fo, headers) {
+  if (!fo?.id || foStatus(fo) !== 'on_hold') return false;
+  const released = await request(
+    'POST',
+    `https://${shop}/admin/api/2024-10/fulfillment_orders/${encodeURIComponent(fo.id)}/release_hold.json`,
+    { headers },
+  );
+  return released.status >= 200 && released.status < 300;
+}
+
+async function tryOpenFo(request, shop, fo, headers) {
+  // Some draft→order / payment-pending FOs stay closed or incomplete until opened.
+  const status = foStatus(fo);
+  if (!fo?.id || (status !== 'closed' && status !== 'incomplete')) return false;
+  const actions = (fo.supported_actions || []).map((a) => String(a?.action || a || '').toLowerCase());
+  if (actions.length && !actions.includes('create_fulfillment') && !actions.includes('request_fulfillment')) {
+    return false;
+  }
+  const opened = await request(
+    'POST',
+    `https://${shop}/admin/api/2024-10/fulfillment_orders/${encodeURIComponent(fo.id)}/open.json`,
+    { headers },
+  );
+  return opened.status >= 200 && opened.status < 300;
 }
 
 async function listAccessScopes(request, shop, headers) {
@@ -663,7 +755,7 @@ async function updateFulfillmentTracking(request, shop, fulfillmentId, tracking,
       body: {
         fulfillment: {
           notify_customer: false,
-          tracking_info: { number: tracking, company: company || 'Delhivery' },
+          tracking_info: trackingInfo(tracking, company),
         },
       },
     },
@@ -700,37 +792,59 @@ async function fulfillOrder(creds, opts = {}) {
   const headers = shopifyHeaders(token);
 
   let fos = await listFulfillmentOrders(request, shop, orderId, headers);
+  // REST empty on draft-origin / Offline Shop location — try GraphQL before giving up.
+  if (!fos.length) {
+    const viaGql = await listFulfillmentOrdersGraphql(request, shop, orderId, headers);
+    if (viaGql.length) fos = viaGql;
+  }
   let openFo = fos.find(isOpenFo);
 
   // Payment-pending / draft-completed orders often sit on_hold until the hold is released.
   if (!openFo) {
     const held = fos.find((fo) => foStatus(fo) === 'on_hold');
     if (held?.id) {
-      const released = await request(
-        'POST',
-        `https://${shop}/admin/api/2024-10/fulfillment_orders/${encodeURIComponent(held.id)}/release_hold.json`,
-        { headers },
-      );
-      if (released.status < 200 || released.status >= 300) {
+      const ok = await tryReleaseHold(request, shop, held, headers);
+      if (!ok) {
         const err = new Error(
-          `Shopify fulfillment is on hold and could not be released (${released.status}). ${shopifyErrorText(released.text, released.status)}`,
+          'Shopify fulfillment is on hold and could not be released. Open the order in Shopify, release the hold, then Generate Label again.',
         );
         err.statusCode = 400;
         err.terminal = true;
         throw err;
       }
       fos = await listFulfillmentOrders(request, shop, orderId, headers);
+      if (!fos.length) fos = await listFulfillmentOrdersGraphql(request, shop, orderId, headers);
       openFo = fos.find(isOpenFo) || fos.find((fo) => String(fo?.id) === String(held.id) && isOpenFo(fo));
     }
   }
 
-  // Already fulfilled in Shopify (closed FO) — push / refresh tracking on the live fulfillment.
+  // Already fulfilled in Shopify (closed FO) — push / refresh tracking on the live fulfillment first.
   if (!openFo?.id) {
     const live = await listOrderFulfillments(request, shop, orderId, headers);
     if (live[0]?.id) {
       return updateFulfillmentTracking(request, shop, live[0].id, trackingNumber, company, headers);
     }
+  }
+
+  // Closed/incomplete FO with no live fulfillment (draft / payment-pending) — try open, then re-list.
+  if (!openFo?.id) {
+    const candidate = fos.find((fo) => ['closed', 'incomplete'].includes(foStatus(fo)));
+    if (candidate?.id) {
+      let opened = false;
+      try {
+        opened = await tryOpenFo(request, shop, candidate, headers);
+      } catch { opened = false; }
+      if (opened) {
+        fos = await listFulfillmentOrders(request, shop, orderId, headers);
+        if (!fos.length) fos = await listFulfillmentOrdersGraphql(request, shop, orderId, headers);
+        openFo = fos.find(isOpenFo);
+      }
+    }
+  }
+
+  if (!openFo?.id) {
     const statuses = fos.map((fo) => foStatus(fo)).filter(Boolean).join(', ') || 'none';
+    const locations = [...new Set(fos.map((fo) => fo.assigned_location?.name || fo.assigned_location_name).filter(Boolean))];
     // Empty FO list on an unfulfilled order is almost always missing merchant_managed scopes
     // (assigned_* alone is not enough for manual / merchant-managed locations).
     if (!fos.length) {
@@ -744,8 +858,11 @@ async function fulfillOrder(creds, opts = {}) {
         throw err;
       }
     }
+    const locHint = locations.length
+      ? ` Shopify location: ${locations.join(', ')} (OMS packs from WH-001 / Offline).`
+      : ' If Shopify shows location Offline Shop, confirm WH-001 maps to that location and the app has merchant_managed fulfillment scopes.';
     const err = new Error(
-      `Shopify has no open fulfillment order (status: ${statuses}). Tracking was not sent — open the order in Shopify or sync it, then Generate Label again.`,
+      `Shopify has no open fulfillment order (status: ${statuses}). Tracking was not sent.${locHint} Open the order in Shopify or Sync, then Generate Label again.`,
     );
     err.statusCode = 400;
     err.terminal = true;
@@ -757,7 +874,7 @@ async function fulfillOrder(creds, opts = {}) {
     body: {
       fulfillment: {
         notify_customer: false,
-        tracking_info: { number: trackingNumber, company },
+        tracking_info: trackingInfo(trackingNumber, company),
         line_items_by_fulfillment_order: [{ fulfillment_order_id: openFo.id }],
       },
     },
@@ -952,15 +1069,22 @@ function shopifyShipping(order) {
   ), 0));
 }
 
-/** Keep a stable code when Shopify variant has no SKU — never drop the line (blank items table). */
+const { customSkuFromTitle } = require('../../services/skuIdentity.service');
+
+/**
+ * Keep a stable code when Shopify variant has no SKU — never drop the line (blank items table).
+ * Prefer real SKU → VAR-{variant} → PROD-{product} → CUSTOM-{title} → LINE-{id} last.
+ * LINE-* is per line-item id and does not persist mapping to the next order.
+ */
 function shopifyLineSku(line) {
   const sku = String(line?.sku || '').trim();
   if (sku) return sku;
   if (line?.variant_id) return `VAR-${line.variant_id}`;
   if (line?.product_id) return `PROD-${line.product_id}`;
+  const custom = customSkuFromTitle(line?.title || line?.name);
+  if (custom) return custom;
   if (line?.id) return `LINE-${line.id}`;
-  const title = String(line?.title || line?.name || 'ITEM').trim().slice(0, 40);
-  return title || 'NO-SKU';
+  return 'NO-SKU';
 }
 
 function mapShopifyOrder(order, creds) {
@@ -1336,6 +1460,8 @@ module.exports = {
   pullCatalog,
   pullProducts: (creds, opts) => pullCatalog(creds, opts).then((result) => result.rows),
   mapShopifyOrder,
+  shopifyLineSku,
+  customSkuFromTitle,
   customerOrderCount,
   pullOneOrder,
   pullOrders,

@@ -297,7 +297,7 @@ test('booking a Shopify order on Blue Dart needs no typed AWB, stores the label 
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD-API' });
   assert.equal(order.courier, 'Bluedart');
   assert.equal(order.awb, 'BD89186876973');
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal((await courierLabelPdf(tenant._id, 'SHP-BD-API')).toString(), PDF.toString());
   const readiness = await shippingReadiness(tenant._id);
   assert.equal(readiness.couriers.find((row) => row.code === 'bluedart')?.api, true);
@@ -333,7 +333,7 @@ test('a failed Shopify fulfil after Blue Dart booked keeps the AWB and resumes w
   );
   assert.equal(blue.calls.filter((call) => call.url.endsWith('/GenerateWayBill')).length, 1);
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD-RETRY' });
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal(order.awb, 'BD89186876973');
   const firstShip = await Shipment.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD-RETRY', status: 'booked' });
   assert.equal(firstShip.shopifyFulfillmentId || '', '');
@@ -363,7 +363,7 @@ test('cancelling a Blue Dart label calls CancelWaybill and clears the order AWB'
   assert.ok(blue.calls.some((call) => call.url.endsWith('/CancelWaybill')));
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD-CXL' });
   assert.equal(order.awb, '');
-  assert.equal(order.status, 'New');
+  assert.equal(order.status, 'Ready to Ship');
 });
 
 test('open-shipment tracking sends Blue Dart orders to Blue Dart', async () => {

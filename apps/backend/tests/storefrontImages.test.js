@@ -30,6 +30,17 @@ describe('product photos on orders', () => {
     }, new Map([['leh-kd-1814', 'https://cdn.shopify.com/s/files/kota.jpg']])).items[0].imageUrl, 'https://cdn.shopify.com/s/files/kota.jpg');
   });
 
+  it('paints a photo onto a LINE-/CUSTOM line by product title when SKU has no catalog match', () => {
+    const bySku = new Map([['premium modal silk dupatta - hand dyed', 'https://cdn.shopify.com/s/files/dupatta.jpg']]);
+    const painted = paintOrder({
+      items: [{ sku: 'LINE-51799922802781', name: 'Premium Modal Silk Dupatta - Hand Dyed', imageUrl: '' }],
+      subOrders: [{ sku: 'LINE-51799922802781', title: 'Premium Modal Silk Dupatta - Hand Dyed', imageUrl: '' }],
+      channelLines: [],
+    }, bySku);
+    assert.equal(painted.items[0].imageUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
+    assert.equal(painted.subOrders[0].imageUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
+  });
+
   it('uses the variant photo when the storefront catalog has one', () => {
     const images = imagesFromStorefront([{
       images: [

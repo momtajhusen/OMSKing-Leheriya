@@ -4,6 +4,8 @@ import { sessionRejected } from './authErrors';
 const api = axios.create({
   baseURL: import.meta.env?.VITE_API_BASE_URL || 'https://omskingapi.codersalpha.com/api/v1',
   withCredentials: true,
+  // Label booking can wait on courier + Shopify; fail clearly instead of an endless Booking… spinner.
+  timeout: 45000,
 });
 
 api.interceptors.request.use((config) => {
@@ -13,6 +15,13 @@ api.interceptors.request.use((config) => {
 });
 
 let refreshing = null;
+
+export function apiError(err, fallback = 'Request failed') {
+  if (err?.code === 'ECONNABORTED' || /timeout/i.test(err?.message || '')) {
+    return 'This is taking too long (over 45s). Check if an AWB was already booked, then try again — do not double-click.';
+  }
+  return err?.response?.data?.message || err?.message || fallback;
+}
 
 api.interceptors.response.use(
   (res) => res,
@@ -53,10 +62,6 @@ api.interceptors.response.use(
     }
   },
 );
-
-export function apiError(err, fallback = 'Request failed') {
-  return err.response?.data?.message || err.message || fallback;
-}
 
 export function apiFormError(err, fallback = 'Please check the form and try again') {
   const data = err.response?.data || {};

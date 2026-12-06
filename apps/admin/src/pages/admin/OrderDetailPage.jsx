@@ -27,7 +27,7 @@ import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../.
 import { barcodeBars, printBarcodeLabel } from '../../lib/barcodeLabel';
 import { PACKAGE_SOURCE, packageForm, packageSize, packageWeight } from '../../lib/itemPackage';
 import { canEditOrder, asksShopifyPush, orderEditForm } from '../../lib/orderEdit';
-import { reverseTrackUrl } from '../../lib/reverseTrack';
+import { reverseTrackUrl, courierTrackUrl } from '../../lib/reverseTrack';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '../../components/ui/DropdownMenu';
 import useConnectedChannels from '../../hooks/useConnectedChannels';
 import { pullChannelOrders } from '../../lib/channelOrders';
@@ -83,9 +83,9 @@ export default function OrderDetailPage() {
   const editOrder = useOrderStore((s) => s.editOrder);
   const saveOrderNotes = useOrderStore((s) => s.saveOrderNotes);
   const [notesDraft, setNotesDraft] = useState(null);
-  const saveItemPackage = useOrderStore((s) => s.saveItemPackage);
+  const saveOrderPackage = useOrderStore((s) => s.saveOrderPackage);
   const saveItemHsn = useOrderStore((s) => s.saveItemHsn);
-  const [packItem, setPackItem] = useState(null);
+  const [packOpen, setPackOpen] = useState(false);
   const [packForm, setPackForm] = useState(packageForm());
   const [hsnItem, setHsnItem] = useState(null);
   const [hsnDraft, setHsnDraft] = useState('');
@@ -96,7 +96,7 @@ export default function OrderDetailPage() {
   const [labelOpen, setLabelOpen] = useState(false);
   const [labelWithInvoice, setLabelWithInvoice] = useState(false);
   const [labelCouriers, setLabelCouriers] = useState([]);
-  const [courierCode, setCourierCode] = useState('delhivery');
+  const [courierCode, setCourierCode] = useState('');
   const [labelAwb, setLabelAwb] = useState('');
   const [labelPackage, setLabelPackage] = useState(null);
   const [customerGstin, setCustomerGstin] = useState('');
@@ -114,6 +114,8 @@ export default function OrderDetailPage() {
   const mapItemSku = useOrderStore((s) => s.mapItemSku);
   const [mapItem, setMapItem] = useState(null);
   const [mapCode, setMapCode] = useState('');
+  const [masterHits, setMasterHits] = useState([]);
+  const [masterSearchBusy, setMasterSearchBusy] = useState(false);
 
   const fetchOrder = useOrderStore((s) => s.fetchOrder);
   const [detailReady, setDetailReady] = useState(false);
@@ -133,6 +135,35 @@ export default function OrderDetailPage() {
     });
     return () => { live = false; };
   }, [orderId, fetchOrder]);
+
+  // Map SKU: search Master SKUs for this company only (min 1 char, 250ms debounce).
+  useEffect(() => {
+    if (!mapItem) {
+      setMasterHits([]);
+      return undefined;
+    }
+    const q = mapCode.trim();
+    if (q.length < 1) {
+      setMasterHits([]);
+      return undefined;
+    }
+    let live = true;
+    const timer = setTimeout(async () => {
+      setMasterSearchBusy(true);
+      try {
+        const { data } = await api.get('/master-skus', { params: { q, page: 1, limit: 20 } });
+        if (live) setMasterHits(data.data || []);
+      } catch {
+        if (live) setMasterHits([]);
+      } finally {
+        if (live) setMasterSearchBusy(false);
+      }
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [mapItem, mapCode]);
 
   const order = useMemo(() => getById(orderId), [getById, orderId, orders]);
   const highlightId = order && order.id !== orderId ? orderId : '';
@@ -168,17 +199,10 @@ export default function OrderDetailPage() {
   };
 
   const openLabel = (withInvoice = false) => {
+    // Same courier dialog for Actions › Generate Label and Generate Label & Invoice.
+    // Never preselect Delhivery — ops must pick the courier explicitly.
     setLabelWithInvoice(Boolean(withInvoice));
-    if (withInvoice && order.awb) {
-      setBusy('label-invoice');
-      generateLabelInvoice(order.id).then((next) => {
-        setBusy('');
-        if (next?.error) toast.error(next.error);
-        else toast.success('Label + Invoice (4×6) opened');
-      });
-      return;
-    }
-    setCourierCode('delhivery');
+    setCourierCode('');
     setLabelAwb('');
     setLabelOpen(true);
     setLabelPackage(null);
@@ -254,6 +278,8 @@ export default function OrderDetailPage() {
   const { list: courierList, picked } = courierChoice(labelCouriers, courierCode);
 
   const saveLabel = async () => {
+    if (busy === 'label' || busy === 'label-invoice') return;
+    if (!picked?.code) { toast.error('Choose a courier'); return; }
     const request = labelRequest(picked, labelAwb);
     if (request.error) { toast.error(request.error); return; }
     setBusy(labelWithInvoice ? 'label-invoice' : 'label');
@@ -264,6 +290,11 @@ export default function OrderDetailPage() {
     if (next?.error) { toast.error(next.error); return; }
     setLabelOpen(false);
     setLabelWithInvoice(false);
+    if (next?.shopifyWarning) {
+      toast.error(next.shopifyWarning);
+      toast.success(`AWB ${next.awb || ''} saved · ${next.status}. Fix Shopify tracking, then Generate Label again.`);
+      return;
+    }
     toast.success(labelWithInvoice
       ? `Label + Invoice (4×6) opened. ${next.id} is ${next.status}.`
       : `${picked.name} label done. ${next.id} is ${next.status}.`);
@@ -339,21 +370,21 @@ export default function OrderDetailPage() {
     setNotesDraft(null);
   };
 
-  const openPack = (item, index) => {
-    setPackItem({ ...item, index });
-    setPackForm(packageForm(item.package));
+  const openPack = () => {
+    setPackForm(packageForm(order.package));
+    setPackOpen(true);
   };
 
   const savePack = async () => {
     setBusy('pack');
-    const next = await saveItemPackage(order.id, packItem.index, packForm);
+    const next = await saveOrderPackage(order.id, packForm);
     setBusy('');
     if (next?.error) {
       toast.error(next.error);
       return;
     }
-    toast.success(next.message || 'Weight and size saved');
-    setPackItem(null);
+    toast.success(next.message || 'Parcel weight and size saved');
+    setPackOpen(false);
   };
 
   const openHsn = (item, index) => {
@@ -373,9 +404,16 @@ export default function OrderDetailPage() {
     setHsnItem(null);
   };
 
+  const suggestMasterCode = (item) => String(item?.name || item?.title || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+
   const openMap = (item) => {
     setMapItem(item);
-    setMapCode('');
+    setMapCode(suggestMasterCode(item));
+    setMasterHits([]);
   };
 
   const saveMap = async ({ createMaster = false } = {}) => {
@@ -486,7 +524,21 @@ export default function OrderDetailPage() {
           <Breadcrumbs items={[{ label: 'Orders', href: '/orders' }, { label: displayId }]} />
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold">{displayId}</h1>
-            <Badge variant={statusBadgeVariant(order.status)}>{order.status}</Badge>
+            {courierTrackUrl(order.courier, order.awb) ? (
+              <a
+                href={courierTrackUrl(order.courier, order.awb)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open courier tracking in a new tab"
+                className="inline-flex"
+              >
+                <Badge variant={statusBadgeVariant(order.status)} className="cursor-pointer underline-offset-2 hover:underline">
+                  {order.status}
+                </Badge>
+              </a>
+            ) : (
+              <Badge variant={statusBadgeVariant(order.status)}>{order.status}</Badge>
+            )}
             <Badge variant="outline">{order.channel}</Badge>
             {isMyntraHyperlocal(order) && (
               <Badge className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600" title="Myntra MNOW immediate dispatch">
@@ -830,6 +882,32 @@ export default function OrderDetailPage() {
                 <p className="whitespace-pre-wrap">{order.notes || '—'}</p>
               )}
             </div>
+            <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-muted-foreground">Parcel weight &amp; size</p>
+                {can(PERMISSIONS.ORDERS_EDIT) && !order.awb && (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
+                    onClick={openPack}
+                    title="Edit whole-parcel weight and size for the courier"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 font-medium">
+                {packageWeight(order.package)}
+                <span className="mx-2 text-muted-foreground">·</span>
+                {packageSize(order.package)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Whole box for the courier label
+                {order.package?.source ? ` · ${PACKAGE_SOURCE[order.package.source] || order.package.source}` : ''}
+                {order.awb ? ' · locked after label' : ''}
+              </p>
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -837,13 +915,31 @@ export default function OrderDetailPage() {
             <CardTitle>Shipment</CardTitle>
             <CardDescription>AWB is stamped when a label is generated.</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-muted-foreground">Courier</span><span>{order.courier || '—'}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">AWB</span><span className="font-mono text-xs">{order.awb || '—'}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Total</span><span className="font-semibold">{formatINR(order.total)}</span></div>
-            {order.invoiceNo && (
-              <div className="flex justify-between"><span className="text-muted-foreground">Invoice</span><span className="font-mono text-xs">{order.invoiceNo}</span></div>
+          <CardContent className="grid grid-cols-[7rem_1fr] items-baseline gap-x-3 gap-y-2 text-sm">
+            <span className="text-muted-foreground">Courier</span>
+            <span className="font-medium text-foreground">{order.courier || '—'}</span>
+            <span className="text-muted-foreground">AWB</span>
+            {courierTrackUrl(order.courier, order.awb) ? (
+              <a
+                href={courierTrackUrl(order.courier, order.awb)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-xs font-medium text-primary underline-offset-2 hover:underline"
+                title="Open courier tracking"
+              >
+                {order.awb}
+              </a>
+            ) : (
+              <span className="font-mono text-xs font-medium text-foreground">{order.awb || '—'}</span>
             )}
+            <span className="text-muted-foreground">Total</span>
+            <span className="font-semibold text-foreground">{formatINR(order.total)}</span>
+            {order.invoiceNo ? (
+              <>
+                <span className="text-muted-foreground">Invoice</span>
+                <span className="font-mono text-xs font-medium text-foreground">{order.invoiceNo}</span>
+              </>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -909,8 +1005,6 @@ export default function OrderDetailPage() {
                 <TableHead>Discount</TableHead>
                 <TableHead>Final Amount</TableHead>
                 <TableHead>HSN</TableHead>
-                <TableHead>Weight</TableHead>
-                <TableHead>Size (L × B × H)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -995,28 +1089,6 @@ export default function OrderDetailPage() {
                           title="Edit HSN (also updates product and Shopify)"
                           aria-label={`Edit HSN for ${item.sku}`}
                           onClick={() => openHsn(item, index)}
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <div>{packageWeight(item.package)}</div>
-                    {item.package && (
-                      <div className="text-[11px] text-muted-foreground">{PACKAGE_SOURCE[item.package.source]}</div>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <div className="flex items-center gap-1">
-                      <span>{packageSize(item.package)}</span>
-                      {can(PERMISSIONS.ORDERS_EDIT) && !order.awb && (
-                        <button
-                          type="button"
-                          className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          title="Edit weight and size"
-                          aria-label={`Edit weight and size for ${item.sku}`}
-                          onClick={() => openPack(item, index)}
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -1273,17 +1345,19 @@ export default function OrderDetailPage() {
       <Modal
         open={labelOpen}
         onOpenChange={(open) => { setLabelOpen(open); if (!open) setLabelWithInvoice(false); }}
-        title={labelWithInvoice ? 'Generate Label & Invoice (4×6)' : 'Generate label'}
+        title={labelWithInvoice ? 'Generate Label & Invoice' : 'Generate Label'}
         description={labelWithInvoice
-          ? 'Books the courier AWB, then opens Label + Invoice as two 4×6 pages for a thermal printer.'
-          : 'Choose the courier for this order. Only couriers enabled for this company are shown.'}
+          ? 'Same booking dialog as Generate Label. Pick a courier, then Label + Invoice opens as two 4×6 pages.'
+          : 'Pick a courier for this order. Only couriers enabled for this company are shown.'}
         footer={
           <>
             <Button variant="outline" onClick={() => { setLabelOpen(false); setLabelWithInvoice(false); }}>Cancel</Button>
-            <Button disabled={busy === 'label' || busy === 'label-invoice'} onClick={saveLabel}>
+            <Button disabled={!picked?.code || busy === 'label' || busy === 'label-invoice'} onClick={saveLabel}>
               {(busy === 'label' || busy === 'label-invoice')
                 ? 'Booking…'
-                : (labelWithInvoice ? `Book ${picked.name} + Invoice` : `Book ${picked.name}`)}
+                : (labelWithInvoice
+                  ? (picked ? `Book ${picked.name} + Invoice` : 'Book + Invoice')
+                  : (picked ? `Book ${picked.name}` : 'Book label'))}
             </Button>
           </>
         }
@@ -1291,24 +1365,36 @@ export default function OrderDetailPage() {
         <div className="space-y-3">
           <label className="block text-sm font-medium">
             Courier
-            <Select className="mt-1" value={picked.code} onChange={(event) => { setCourierCode(event.target.value); setLabelAwb(''); }}>
+            <Select className="mt-1" value={courierCode} onChange={(event) => { setCourierCode(event.target.value); setLabelAwb(''); }}>
+              <option value="">Select courier…</option>
               {courierList.map((courier) => (
                 <option key={courier.code} value={courier.code}>{courierOptionText(courier)}</option>
               ))}
             </Select>
           </label>
-          <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{rateNote(picked, labelPackage)}</p>
-          {!picked.api && (
-            <label className="block text-sm font-medium">
-              {picked.name} AWB
-              <Input className="mt-1" value={labelAwb} onChange={(event) => setLabelAwb(event.target.value)} placeholder={`AWB from the ${picked.name} portal`} />
-            </label>
+          {picked ? (
+            <>
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{rateNote(picked, labelPackage)}</p>
+              {!picked.api && (
+                <label className="block text-sm font-medium">
+                  {picked.name} AWB
+                  <Input className="mt-1" value={labelAwb} onChange={(event) => setLabelAwb(event.target.value)} placeholder={`AWB from the ${picked.name} portal`} />
+                </label>
+              )}
+              <p className="text-sm text-muted-foreground">
+                {picked.api
+                  ? `${picked.name} is booked by API from WH-001 and the label is saved. The tracking number is sent to Shopify.`
+                  : `Book the shipment on the ${picked.name} portal, then enter its AWB here. The tracking number is sent to Shopify. Couriers are enabled in Settings › Couriers.`}
+              </p>
+              {order.awb && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  This order already has {order.courier || 'a courier'} AWB {order.awb}. Picking a different courier needs Cancel Label first.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Select which courier to book. Delhivery is not assumed.</p>
           )}
-          <p className="text-sm text-muted-foreground">
-            {picked.api
-              ? `${picked.name} is booked by API from WH-001 and the label is saved. The tracking number is sent to Shopify.`
-              : `Book the shipment on the ${picked.name} portal, then enter its AWB here. The tracking number is sent to Shopify. Couriers are enabled in Settings › Couriers.`}
-          </p>
         </div>
       </Modal>
 
@@ -1343,7 +1429,7 @@ export default function OrderDetailPage() {
         open={Boolean(mapItem)}
         onOpenChange={(open) => { if (!open) setMapItem(null); }}
         title={`Map ${mapItem?.sku || 'SKU'}`}
-        description="Link this channel SKU to a Master SKU, or create a new Master SKU here if it is not in the catalog yet. Every open order with this SKU is updated."
+        description="Link this channel SKU to a Master SKU, or create a new Master SKU here if it is not in the catalog yet. Every open order with this SKU / same product title is updated."
         footer={
           <>
             <Button variant="outline" onClick={() => setMapItem(null)}>Cancel</Button>
@@ -1352,7 +1438,7 @@ export default function OrderDetailPage() {
               disabled={busy === 'map' || busy === 'map-create'}
               onClick={() => saveMap({ createMaster: true })}
             >
-              {busy === 'map-create' ? 'Creating…' : 'New Master SKU'}
+              {busy === 'map-create' ? 'Creating…' : 'Create new Master SKU'}
             </Button>
             <Button disabled={busy === 'map' || busy === 'map-create' || !mapCode.trim()} onClick={() => saveMap()}>
               {busy === 'map' ? 'Mapping…' : 'Map SKU'}
@@ -1361,30 +1447,63 @@ export default function OrderDetailPage() {
         }
       >
         <div className="space-y-2">
+          {mapItem?.name && (
+            <div className="rounded-lg border border-[hsl(var(--color-border-premium))] bg-muted/40 px-3 py-2 text-sm">
+              <div className="font-medium">{mapItem.name}</div>
+              <div className="text-xs text-muted-foreground">
+                Channel SKU {mapItem.sku}
+                {Number(mapItem.price) > 0 ? ` · ₹${mapItem.price}` : ''}
+              </div>
+            </div>
+          )}
           <label className="text-sm font-medium" htmlFor="map-master-sku">Master SKU</label>
           <Input
             id="map-master-sku"
             value={mapCode}
             onChange={(e) => setMapCode(e.target.value)}
-            placeholder="Existing code, or a new code for New Master SKU"
+            placeholder="Search by Master SKU code or name…"
             autoComplete="off"
             autoFocus
           />
-          {mapItem?.name && <div className="text-xs text-muted-foreground">Order line: {mapItem.name}</div>}
+          {masterSearchBusy && <p className="text-xs text-muted-foreground">Searching…</p>}
+          {!masterSearchBusy && mapCode.trim() && masterHits.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              No Master SKU match. Use <strong>Create new Master SKU</strong> — code is prefilled from the order line
+              {mapItem?.name ? ` (“${mapItem.name}”` : ''}
+              {Number(mapItem?.price) > 0 ? `, ₹${mapItem.price}` : ''}
+              {mapItem?.name ? ')' : ''}.
+            </p>
+          )}
+          {masterHits.length > 0 && (
+            <ul className="max-h-40 overflow-auto rounded-lg border border-[hsl(var(--color-border-premium))] divide-y divide-[hsl(var(--color-border-premium))]">
+              {masterHits.map((sku) => (
+                <li key={sku.id}>
+                  <button
+                    type="button"
+                    className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm hover:bg-muted"
+                    onClick={() => { setMapCode(sku.code); setMasterHits([]); }}
+                  >
+                    <span className="font-mono font-medium">{sku.code}</span>
+                    <span className="text-xs text-muted-foreground">{sku.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-xs text-muted-foreground">
-            Catalog mein Master SKU nahi hai? Naya code likho (ya blank chhodo) aur <strong>New Master SKU</strong> dabao — OMS is line se Master SKU bana ke map kar dega.
+            Pick a result then <strong>Map SKU</strong>, or <strong>Create new Master SKU</strong> when the catalog has none yet.
           </p>
         </div>
       </Modal>
 
       <Modal
-        open={Boolean(packItem)}
-        onOpenChange={(open) => { if (!open) setPackItem(null); }}
-        title={`Weight and size · ${packItem?.sku || 'item'}`}
-        description="Courier charges are decided on this. It starts from the product or company default; leave all empty to go back to that default."
+        open={packOpen}
+        onOpenChange={(open) => { if (!open) setPackOpen(false); }}
+        title="Parcel weight & size"
+        description="Whole box for the courier (Dim | Wt on the label). Starts from company default; leave all empty to use the default again."
         footer={
           <>
-            <Button variant="outline" onClick={() => setPackItem(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => setPackOpen(false)}>Cancel</Button>
             <Button disabled={busy === 'pack'} onClick={savePack}>
               {busy === 'pack' ? 'Saving…' : 'Save'}
             </Button>

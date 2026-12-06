@@ -24,6 +24,17 @@ function toOrderDto(doc) {
     notes: order.notes || '',
     channel: order.channel,
     warehouseCode: order.warehouseCode || '',
+    package: order.package && (Number(order.package.weightKg) > 0
+      || Number(order.package.lengthCm) > 0
+      || Number(order.package.breadthCm) > 0
+      || Number(order.package.heightCm) > 0)
+      ? {
+        weightKg: Number(order.package.weightKg) || 0,
+        lengthCm: Number(order.package.lengthCm) || 0,
+        breadthCm: Number(order.package.breadthCm) || 0,
+        heightCm: Number(order.package.heightCm) || 0,
+      }
+      : null,
     status: order.status,
     paymentMode: order.paymentMode,
     labelPaymentMode: order.labelPaymentMode || '',

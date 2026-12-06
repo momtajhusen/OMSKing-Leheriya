@@ -193,6 +193,31 @@ test('OMS master qty is editable, and Shopify master leaves WH-001 read-only wit
   assert.equal(shopifyJobs, 1);
 });
 
+test('inventory sync off allows OMS stock edits and queues no channel inventory jobs', async () => {
+  const { getInventoryAuthority } = require('../src/services/warehouse.service');
+  const created = await provisionMerchant({
+    name: `Inv Off ${Date.now()}`,
+    ownerEmail: `inv-off-${Date.now()}@example.com`,
+    ownerName: 'Owner',
+    password: PASSWORD,
+    status: 'active',
+  });
+  const tenantId = created.tenant._id;
+  await ensureDefaultWarehouses(tenantId);
+  const wh = await Warehouse.findOne({ tenantId, code: 'WH-001' }).setOptions({ skipTenantFilter: true });
+  const sku = await MasterSku.create({ tenantId, code: `OFF-${Date.now()}`, name: 'Off Sync Saree' });
+  await setInventoryAuthority(tenantId, 'off');
+  assert.equal(await getInventoryAuthority(tenantId), 'off');
+  const edited = await stockIn(tenantId, null, { masterSkuId: sku._id, warehouseId: wh._id, qty: 3, reason: 'receipt' });
+  assert.equal(edited.available, 3);
+  const jobs = await queueInventoryPushes(tenantId, null, sku._id);
+  assert.deepEqual(jobs, []);
+  const queued = await IntegrationJob.countDocuments({
+    tenantId, jobType: 'inventory_push', status: { $in: ['queued', 'running'] },
+  }).setOptions({ skipTenantFilter: true });
+  assert.equal(queued, 0);
+});
+
 test('operations can pack and ship, and is refused settings, subscription, users, payments and reports', async () => {
   const created = await provisionMerchant({
     name: 'Ops Shop',

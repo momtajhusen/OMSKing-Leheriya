@@ -516,6 +516,7 @@ export default function SettingsPage() {
           {[
             { id: 'oms', title: 'OMS is master', text: 'Qty is edited here. Amazon and Myntra receive the push. Shopify inventory is not overwritten.' },
             { id: 'shopify', title: 'Shopify is master', text: 'OMS does not allow sellable edits. Location A (WH-001) follows Shopify Offline, then Amazon and Myntra. OMS only fetches.' },
+            { id: 'off', title: 'Inventory sync off', text: 'No push to Amazon/Myntra and no pull from Shopify. Stock stays in OMS only — edit qty here without channel sync.' },
           ].map((opt) => (
             <label key={opt.id} className={`flex cursor-pointer gap-3 rounded-xl border p-4 ${inventoryAuthority === opt.id ? 'border-primary bg-primary/5' : 'border-[hsl(var(--color-border-premium))]'}`}>
               <input type="radio" name="inv-auth" className="mt-1" checked={inventoryAuthority === opt.id} onChange={() => setInventoryAuthority(opt.id)} />
@@ -531,7 +532,11 @@ export default function SettingsPage() {
               setAuthorityBusy(true);
               try {
                 await api.patch('/warehouses/config', { inventoryAuthority });
-                toast.success(inventoryAuthority === 'oms' ? 'OMS is inventory master' : 'Shopify is inventory master — OMS stock edits blocked');
+                toast.success(
+                  inventoryAuthority === 'oms' ? 'OMS is inventory master'
+                    : inventoryAuthority === 'off' ? 'Inventory sync is off — channels will not be updated'
+                      : 'Shopify is inventory master — OMS stock edits blocked',
+                );
               } catch (err) {
                 toast.error(apiError(err, 'Could not save inventory source'));
               } finally {

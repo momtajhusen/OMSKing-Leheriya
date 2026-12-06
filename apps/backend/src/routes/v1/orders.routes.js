@@ -44,6 +44,7 @@ router.patch('/:orderId/sub-orders/:subOrderId/vendor', ...edit, asyncHandler(or
 router.patch('/:orderId/status', ...edit, asyncHandler(orders.patchStatus));
 router.patch('/:orderId/notes', ...edit, asyncHandler(orders.updateNotes));
 router.patch('/:orderId/items/:index/package', ...edit, asyncHandler(orders.updateItemPackage));
+router.patch('/:orderId/package', ...edit, asyncHandler(orders.updateOrderPackage));
 router.patch('/:orderId/items/:index/hsn', ...edit, asyncHandler(orders.updateItemHsn));
 router.post('/:orderId/reverse', ...edit, asyncHandler(orders.bookReverse));
 router.patch('/:orderId/reverse', ...edit, asyncHandler(orders.patchReverse));

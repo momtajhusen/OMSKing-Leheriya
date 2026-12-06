@@ -48,9 +48,26 @@ test('courier rates list only this company\'s enabled couriers, Delhivery first,
   assert.deepEqual(out.couriers.map((c) => [c.code, c.estimate?.amount ?? null]), [
     ['delhivery', 160],
     ['bluedart', 200],
-    ['xpressbees', null],
+    ['xpressbees', 156], // rateHalfKg 0 → catalog default 78 × 2 slabs
   ]);
   assert.equal(out.couriers.find((c) => c.code === 'ecom-express'), undefined, 'inactive courier is not offered');
+});
+
+test('courier with rateHalfKg 0 falls back to catalog rate so the UI does not say No rate saved', async () => {
+  const tenant = await seller({ weightKg: 0.45, lengthCm: 10, breadthCm: 10, heightCm: 10 });
+  await CourierAccount.create([
+    { tenantId: tenant._id, source: 'own', code: 'delhivery', name: 'Delhivery', status: 'active', rateHalfKg: 0 },
+    { tenantId: tenant._id, source: 'own', code: 'bluedart', name: 'Bluedart', status: 'active', rateHalfKg: 0 },
+    { tenantId: tenant._id, source: 'own', code: 'shree-maruti', name: 'Shree Maruti', status: 'active', rateHalfKg: 0 },
+  ]);
+  await Order.create({ tenantId: tenant._id, orderNo: 'SHP-RATE-0', channel: 'Shopify', items: [{ sku: 'X', qty: 1 }] });
+  const out = await courierRates(tenant._id, 'SHP-RATE-0');
+  for (const code of ['delhivery', 'bluedart', 'shree-maruti']) {
+    const row = out.couriers.find((c) => c.code === code);
+    assert.ok(row, code);
+    assert.ok(row.rateHalfKg > 0, `${code} should use catalog rate`);
+    assert.ok(row.estimate?.amount > 0, `${code} should have an estimate`);
+  }
 });
 
 test('another company\'s order gets no rates', async () => {

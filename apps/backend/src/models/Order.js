@@ -125,6 +125,13 @@ const orderSchema = new mongoose.Schema({
   rtoRestockedAt: { type: Date },
   sourceOrderData: { type: mongoose.Schema.Types.Mixed },
   warehouseCode: { type: String, default: '' },
+  /** Whole-parcel pack for courier label / rates — not per line item. */
+  package: {
+    weightKg: { type: Number, default: 0 },
+    lengthCm: { type: Number, default: 0 },
+    breadthCm: { type: Number, default: 0 },
+    heightCm: { type: Number, default: 0 },
+  },
   channelLines: {
     type: [new mongoose.Schema({
       sellerOrderId: String,

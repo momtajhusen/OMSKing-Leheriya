@@ -144,7 +144,7 @@ test('one Shopify order books one Delhivery AWB and marks Shopify fulfilled', as
   assert.equal(stillHeld.status, 'held');
   const fresh = await Order.findOne({ tenantId: tenant._id, orderNo: order.orderNo });
   assert.equal(fresh.awb, '');
-  assert.equal(fresh.status, 'New');
+  assert.equal(fresh.status, 'Ready to Ship');
 
   await releaseOrderReserve(tenant._id, fresh);
   const released = await InventoryReservation.findOne({ tenantId: tenant._id, orderRef: order.orderNo });
@@ -405,7 +405,7 @@ test('a Shopify order can be booked on any other enabled courier with that couri
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD' });
   assert.equal(order.courier, 'Blue Dart');
   assert.equal(order.awb, 'BD123');
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal(order.labelPaymentMode, 'Prepaid');
 
   await shopifyOrder(tenant._id, 'SHP-XB');

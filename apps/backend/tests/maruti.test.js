@@ -300,7 +300,7 @@ test('booking a Shopify order on Shree Maruti needs no typed AWB, stores the lab
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-SM-API' });
   assert.equal(order.courier, 'Shree Maruti');
   assert.equal(order.awb, 'SM123456789');
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal((await courierLabelPdf(tenant._id, 'SHP-SM-API')).toString(), PDF.toString());
   const readiness = await shippingReadiness(tenant._id);
   assert.equal(readiness.couriers.find((row) => row.code === 'shree-maruti')?.api, true);
@@ -363,7 +363,7 @@ test('cancelling a Shree Maruti label calls cancel and clears the order AWB', as
   assert.ok(mock.calls.some((call) => call.url.endsWith('/orders/cancel/bulk')));
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-SM-CXL' });
   assert.equal(order.awb, '');
-  assert.equal(order.status, 'New');
+  assert.equal(order.status, 'Ready to Ship');
 });
 
 test('open-shipment tracking matches Shree Maruti by display name and code', async () => {

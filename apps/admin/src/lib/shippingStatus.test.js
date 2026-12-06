@@ -105,13 +105,14 @@ test('an Amazon order offers Make Easy Ship label until it has one, then Amazon 
   assert.equal(amazonLabelStep({ channel: 'Shopify', status: 'Ready to Ship' }), null);
 });
 
-test('the label courier defaults to Delhivery and only lists the company couriers; others need their AWB', () => {
+test('the label courier requires an explicit pick; no silent Delhivery default', () => {
   const couriers = [{ code: 'delhivery', name: 'Delhivery', api: true }, { code: 'bluedart', name: 'Bluedart', api: false }];
-  assert.equal(courierChoice(couriers, '').picked.code, 'delhivery');
+  assert.equal(courierChoice(couriers, '').picked, null);
   assert.equal(courierChoice(couriers, 'bluedart').picked.name, 'Bluedart');
-  assert.equal(courierChoice(couriers, 'ecom-express').picked.code, 'delhivery', 'a courier not enabled falls back to the default');
+  assert.equal(courierChoice(couriers, 'ecom-express').picked, null, 'unknown code is not silently remapped');
   assert.deepEqual(courierChoice([], 'bluedart').list.map((c) => c.code), ['delhivery']);
-  assert.deepEqual(labelRequest(couriers[0], ''), { body: {} });
+  assert.equal(labelRequest(null, '').error, 'Choose a courier');
+  assert.deepEqual(labelRequest(couriers[0], ''), { body: { courier: 'delhivery' } });
   assert.deepEqual(labelRequest(couriers[1], ' BD123 '), { body: { courier: 'bluedart', awb: 'BD123' } });
   assert.equal(labelRequest(couriers[1], ' ').error, 'Enter the Bluedart AWB');
 });

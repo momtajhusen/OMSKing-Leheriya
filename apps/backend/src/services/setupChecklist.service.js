@@ -106,7 +106,8 @@ async function tenantChecklist(tenantId) {
   const physical = warehouses.find((row) => row.code === 'WH-001');
   const virtual = warehouses.find((row) => row.code === 'WH-002');
   const legal = tenant?.legalEntity || {};
-  const authority = tenant?.settings?.inventoryAuthority === 'shopify' ? 'shopify' : 'oms';
+  const authorityRaw = String(tenant?.settings?.inventoryAuthority || 'oms');
+  const authority = authorityRaw === 'shopify' || authorityRaw === 'off' ? authorityRaw : 'oms';
   const courier = courierState(couriers);
 
   const steps = [
@@ -200,6 +201,7 @@ function companyStep(tenant, legal) {
 
 function authorityStep(authority) {
   const shopify = authority === 'shopify';
+  const off = authority === 'off';
   return step({
     id: 'authority',
     phase: '1',
@@ -209,17 +211,20 @@ function authorityStep(authority) {
     impact: 'Switching the source after stock is loaded makes the next sync overwrite WH-001.',
     detail: shopify
       ? 'Shopify is master. Location A writes WH-001. Sellable edits in OMS stay closed.'
-      : 'OMS is master. Stock you enter is pushed to Amazon and Myntra. Shopify inventory is not overwritten.',
+      : off
+        ? 'Inventory sync is off. OMS keeps its own stock; channels are not pushed or pulled.'
+        : 'OMS is master. Stock you enter is pushed to Amazon and Myntra. Shopify inventory is not overwritten.',
     clicks: [
       'Sidebar → Settings, then the Inventory source tab.',
-      'Choose OMS is master, or Shopify is master.',
+      'Choose OMS is master, Shopify is master, or Inventory sync off.',
       'Click Save inventory source before you enter opening stock.',
     ],
     sources: [
       'Choose OMS is master when staff will type sellable quantity on Inventory.',
       'Choose Shopify is master when Shopify Location A is the sellable quantity. OMS then blocks stock edits and reads Location A into WH-001.',
+      'Choose Inventory sync off when stock must stay local with no channel push or pull.',
     ],
-    done: authority === 'oms' || authority === 'shopify',
+    done: authority === 'oms' || authority === 'shopify' || authority === 'off',
     actionLabel: 'Open inventory source',
     actionPath: '/settings?tab=inventory',
   });
@@ -567,9 +572,12 @@ function catalogStep(masterCount, rows, byChannel) {
 function stockStep(authority, stocked, opening) {
   const done = stocked > 0 && opening > 0;
   const shopifyMaster = authority === 'shopify';
+  const syncOff = authority === 'off';
   const source = shopifyMaster
     ? 'Shopify is master, so Location A should write WH-001 through a ledger movement.'
-    : 'Use Stock in. That writes a ledger receipt. Available quantity is on hand minus reserved.';
+    : syncOff
+      ? 'Inventory sync is off. Use Stock in for OMS-only qty — channels will not be updated.'
+      : 'Use Stock in. That writes a ledger receipt. Available quantity is on hand minus reserved.';
   return step({
     id: 'stock',
     phase: '5',

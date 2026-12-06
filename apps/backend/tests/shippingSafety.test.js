@@ -144,7 +144,7 @@ test('a false NDR from Pickup scheduled does not block Cancel Label', async () =
   const delhivery = delhiveryMock();
   const shopify = shopifyMock();
   await cancelShopifyLabel(tenant._id, 'S-NDR-FALSE', { deps: deps(delhivery, shopify) });
-  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).status, 'New');
+  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).status, 'Ready to Ship');
   assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).awb, '');
 });
 
@@ -209,9 +209,18 @@ test('a retry after the order save failed puts the AWB on the order without call
   await bookShopify(tenant._id, 'S-3', deps(delhivery, shopifyMock()));
   const order = await fresh(tenant._id, 'S-3');
   assert.equal(order.awb, 'AWB-X');
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship', 'label book is Ready to Ship until courier pickup — not Dispatched');
   assert.ok(order.labelGeneratedAt);
   assert.equal(delhivery.calls.length, 0);
+});
+
+test('successful Delhivery book stamps Ready to Ship, not Dispatched (Shopify sync alone must not Dispatch)', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-RTS');
+  await bookShopify(tenant._id, 'S-RTS', deps(delhiveryMock(), shopifyMock()));
+  const order = await fresh(tenant._id, 'S-RTS');
+  assert.equal(order.awb, 'AWB-1');
+  assert.equal(order.status, 'Ready to Ship');
 });
 
 test('booked Delhivery AWB with empty order.awb is stamped on retry even without Shopify fulfillment', async () => {
@@ -252,7 +261,90 @@ test('a cancel that fails at Shopify can be retried without cancelling the AWB t
   await cancelShopifyLabel(tenant._id, 'S-5', { deps: deps(delhivery, shopify) });
   assert.equal(delhivery.calls.filter((call) => call.url.includes('/api/p/edit')).length, 1);
   assert.equal((await Shipment.findOne({ tenantId: tenant._id, orderNo: 'S-5' })).status, 'cancelled');
-  assert.equal((await fresh(tenant._id, 'S-5')).status, 'New');
+  assert.equal((await fresh(tenant._id, 'S-5')).status, 'Ready to Ship');
+});
+
+const bluedartCancelCreds = {
+  apiMode: 'sandbox',
+  clientId: 'bd-client',
+  clientSecret: 'bd-secret',
+  loginId: 'DEL79448',
+  licenceKey: 'licence-secret',
+  customerCode: '871102',
+};
+
+function bluedartCancelMock() {
+  const calls = [];
+  const request = async (method, url) => {
+    calls.push({ method, url });
+    if (url.includes('/token/v1/login') || url.includes('JWTToken')) {
+      return { status: 200, text: JSON.stringify({ JWTToken: 'tok' }), headers: {} };
+    }
+    if (url.includes('CancelWaybill')) {
+      return { status: 200, text: JSON.stringify({ CancelWaybillResult: { AWBNo: '80201425146' } }) };
+    }
+    return { status: 200, text: '{}' };
+  };
+  return { calls, request };
+}
+
+test('cancel finds Bluedart AWB on the order even when shipment courier is a display name', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-BD-ORPHAN', { status: 'Ready to Ship', awb: '80201425146', courier: 'Bluedart' });
+  await Shipment.create({
+    tenantId: tenant._id,
+    orderNo: 'S-BD-ORPHAN',
+    channel: 'shopify',
+    courier: 'Bluedart', // display name — old rows; cancel must still match
+    awb: '80201425146',
+    status: 'booked',
+    bookedAt: new Date(),
+  });
+  const blue = bluedartCancelMock();
+  const shopify = shopifyMock();
+  await cancelShopifyLabel(tenant._id, 'S-BD-ORPHAN', {
+    deps: {
+      bluedartCreds: bluedartCancelCreds,
+      bluedartRequest: blue.request,
+      shopifyCreds: shopCreds,
+      shopifyRequest: shopify.request,
+    },
+  });
+  assert.ok(blue.calls.some((c) => String(c.url).includes('CancelWaybill')));
+  const order = await fresh(tenant._id, 'S-BD-ORPHAN');
+  assert.equal(order.awb, '');
+  assert.equal(order.courier, '');
+  assert.equal(order.status, 'Ready to Ship');
+  assert.equal((await Shipment.findOne({ tenantId: tenant._id, orderNo: 'S-BD-ORPHAN' })).status, 'cancelled');
+});
+
+test('cancel clears order AWB when shipment row is missing but order still shows Bluedart AWB', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-BD-ONLY', { status: 'Dispatched', awb: '80201425146', courier: 'Bluedart', labelGeneratedAt: new Date() });
+  const blue = bluedartCancelMock();
+  const shopify = shopifyMock();
+  await cancelShopifyLabel(tenant._id, 'S-BD-ONLY', {
+    deps: {
+      bluedartCreds: bluedartCancelCreds,
+      bluedartRequest: blue.request,
+      shopifyCreds: shopCreds,
+      shopifyRequest: shopify.request,
+    },
+  });
+  assert.ok(blue.calls.some((c) => String(c.url).includes('CancelWaybill')));
+  const order = await fresh(tenant._id, 'S-BD-ONLY');
+  assert.equal(order.awb, '');
+  assert.equal(order.courier, '');
+  assert.equal(order.status, 'Ready to Ship');
+});
+
+test('cancel with no AWB anywhere says so clearly, not a false courier-list message alone', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-NO-AWB');
+  await assert.rejects(
+    () => cancelShopifyLabel(tenant._id, 'S-NO-AWB', { deps: deps(delhiveryMock(), shopifyMock()) }),
+    /no.*AWB|nothing to cancel/i,
+  );
 });
 
 test('a delivered or in-transit scan after RTO does not mark the order delivered', async () => {

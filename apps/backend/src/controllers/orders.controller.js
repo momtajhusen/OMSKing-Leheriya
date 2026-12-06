@@ -32,6 +32,27 @@ function isSeedPickupAddress(line1) {
   return /123\s*fashion\s*street/i.test(String(line1 || '').trim());
 }
 
+/** Attach WH brand + package defaults so Dim|Wt / GST states are never blank on the packing slip. */
+async function packingSlipExtras(tenantId, order) {
+  const brand = await packingSlipWarehouse(tenantId, order.warehouseCode || 'WH-001');
+  let pack = {};
+  try {
+    const { orderPackage } = require('../services/packageDefaults.service');
+    pack = await orderPackage(tenantId, order) || {};
+  } catch { /* defaults are best-effort */ }
+  const weightKg = Number(pack.weightGrams) > 0 ? Number(pack.weightGrams) / 1000 : 0;
+  const dims = {
+    lengthCm: Number(pack.lengthCm) || 0,
+    breadthCm: Number(pack.breadthCm) || 0,
+    heightCm: Number(pack.heightCm) || 0,
+    weightKg,
+  };
+  return {
+    ...brand,
+    ...(weightKg > 0 ? { weightKg, pack: dims } : {}),
+  };
+}
+
 async function packingSlipWarehouse(tenantId, warehouseCode) {
   const Warehouse = require('../models/Warehouse');
   const Tenant = require('../models/Tenant');
@@ -439,9 +460,16 @@ async function withAssignNotices(tenantId, dto) {
 }
 
 async function withPackages(tenantId, dto) {
-  const { itemPackages } = require('../services/packageDefaults.service');
-  const packs = await itemPackages(tenantId, dto.items || []);
-  return { ...dto, items: (dto.items || []).map((item, index) => ({ ...item, package: packs[index] })) };
+  const { itemPackages, parcelOf } = require('../services/packageDefaults.service');
+  const [packs, parcel] = await Promise.all([
+    itemPackages(tenantId, dto.items || []),
+    parcelOf(tenantId, dto),
+  ]);
+  return {
+    ...dto,
+    package: parcel,
+    items: (dto.items || []).map((item, index) => ({ ...item, package: packs[index] })),
+  };
 }
 
 /** Fill blank line HSN from Master SKU / product / Tax default — display only (same sources as invoice). */
@@ -523,6 +551,65 @@ async function pullOrdersNow(req, res) {
   return successResponse(res, { results, created }, message);
 }
 
+/** Normalize courier codes so "Blue Dart" / bluedart / Shree Maruti match booking codes. */
+function normalizeCourierCode(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return '';
+  if (/^delhivery/.test(raw)) return 'delhivery';
+  if (/blue\s*dart|bluedart/.test(raw)) return 'bluedart';
+  if (/shree[-\s]?maruti|^maruti$/.test(raw)) return 'shree-maruti';
+  if (/amazon/.test(raw)) return 'amazon-shipping';
+  return raw;
+}
+
+function requireLabelCourier(body) {
+  const courier = normalizeCourierCode(body?.courier);
+  if (!courier) {
+    throw new HttpError(400, 'Choose a courier before generating the label.');
+  }
+  return courier;
+}
+
+/**
+ * Never silently reuse a Bluedart AWB when the user just picked Shree Maruti (or any other courier).
+ * Same courier → reprint / Shopify retry is fine. Different courier → cancel first.
+ */
+function assertCourierMatchesBooked(order, requestedCode) {
+  const awb = String(order.awb || '').trim();
+  if (!awb) return;
+  const booked = normalizeCourierCode(order.courier);
+  const want = normalizeCourierCode(requestedCode);
+  if (booked && want && booked !== want) {
+    const who = String(order.courier || booked).trim() || booked;
+    throw new HttpError(
+      400,
+      `This order already has a ${who} AWB ${awb}. Cancel the label first, then book with the courier you selected.`,
+    );
+  }
+}
+
+/** Book courier; if AWB is already on the order after a Shopify fulfill error, keep going so the desk shows Shipment. */
+async function bookLabelOrReuse(tenantId, order, { courier, awb }) {
+  const { bookShopify, bookOtherCourier } = require('../services/ship.service');
+  try {
+    if (courier === 'delhivery') await bookShopify(tenantId, order.orderNo);
+    else await bookOtherCourier(tenantId, order.orderNo, { courier, awb });
+    return '';
+  } catch (err) {
+    const mid = await findMaster(tenantId, order.orderNo);
+    if (String(mid?.awb || '').trim()) {
+      // Only treat as partial success when the booked courier matches what was requested.
+      try {
+        assertCourierMatchesBooked(mid, courier);
+      } catch (mismatch) {
+        throw mismatch;
+      }
+      return err.message || 'Shopify tracking was not sent. AWB is saved — fix Shopify and Generate Label again.';
+    }
+    throw err;
+  }
+}
+
 async function generateLabel(req, res) {
   staffOnly(req);
   const tenantId = merchantTenant(req);
@@ -539,10 +626,22 @@ async function generateLabel(req, res) {
     return successResponse(res, await decorateOne(tenantId, labelled), 'Amazon Easy Ship label made');
   }
   const subOrderId = req.body?.subOrderId || req.query.subOrderId;
-  const { bookShopify, bookOtherCourier, courierLabelPdf } = require('../services/ship.service');
-  const courier = String(req.body?.courier || 'delhivery');
-  if (courier === 'delhivery') await bookShopify(tenantId, order.orderNo);
-  else await bookOtherCourier(tenantId, order.orderNo, { courier, awb: req.body?.awb });
+  const { courierLabelPdf, syncShopifyFulfillment } = require('../services/ship.service');
+  const courier = requireLabelCourier(req.body);
+  assertCourierMatchesBooked(order, courier);
+  let shopifyWarning = '';
+  if (String(order.awb || '').trim()) {
+    // Same courier reprint — push Shopify tracking if it was missed; never rebook another courier.
+    if (String(order.channel || '').toLowerCase() === 'shopify') {
+      try {
+        await syncShopifyFulfillment(tenantId, order);
+      } catch (err) {
+        shopifyWarning = err.message || 'Shopify tracking was not sent.';
+      }
+    }
+  } else {
+    shopifyWarning = await bookLabelOrReuse(tenantId, order, { courier, awb: req.body?.awb });
+  }
   const fresh = await findMaster(tenantId, order.orderNo);
   const dto = await decorateOne(tenantId, fresh);
   // Still fetch/store courier PDFs for reprint APIs, but Generate Label always prints the OMS packing slip.
@@ -551,14 +650,15 @@ async function generateLabel(req, res) {
   }
   let labelOrder = { ...dto };
   try {
-    labelOrder = { ...dto, ...(await packingSlipWarehouse(tenantId, fresh.warehouseCode || 'WH-001')) };
+    labelOrder = { ...dto, ...(await packingSlipExtras(tenantId, fresh)) };
   } catch {
     /* brand / warehouse enrich is best-effort for the packing slip */
   }
   return successResponse(res, {
     ...dto,
     labelHtml: labelHtml(labelOrder, subOrderId),
-  }, 'Label generated');
+    ...(shopifyWarning ? { shopifyWarning } : {}),
+  }, shopifyWarning || 'Label generated');
 }
 
 /** Book (if needed) then print Shipway-style Label + Invoice on two 4×6 pages. */
@@ -571,14 +671,19 @@ async function generateLabelInvoice(req, res) {
     throw new HttpError(400, `${order.channel} labels/invoices come from the marketplace. Use their documents.`);
   }
   const subOrderId = req.body?.subOrderId || req.query.subOrderId;
-  const { bookShopify, bookOtherCourier, syncShopifyFulfillment } = require('../services/ship.service');
+  const { syncShopifyFulfillment } = require('../services/ship.service');
+  const courier = requireLabelCourier(req.body);
+  assertCourierMatchesBooked(order, courier);
+  let shopifyWarning = '';
   if (!String(order.awb || '').trim()) {
-    const courier = String(req.body?.courier || 'delhivery');
-    if (courier === 'delhivery') await bookShopify(tenantId, order.orderNo);
-    else await bookOtherCourier(tenantId, order.orderNo, { courier, awb: req.body?.awb });
+    shopifyWarning = await bookLabelOrReuse(tenantId, order, { courier, awb: req.body?.awb });
   } else if (String(order.channel || '').toLowerCase() === 'shopify') {
-    // AWB already booked (Momtaj / Label+Invoice reprint) — still push tracking if Shopify was missed.
-    await syncShopifyFulfillment(tenantId, order);
+    // Same courier only — push tracking if Shopify was missed. Never print a Bluedart AWB as Maruti.
+    try {
+      await syncShopifyFulfillment(tenantId, order);
+    } catch (err) {
+      shopifyWarning = err.message || 'Shopify tracking was not sent.';
+    }
   }
   const fresh = await findMaster(tenantId, order.orderNo);
   if (!fresh.invoiceGeneratedAt) {
@@ -592,12 +697,13 @@ async function generateLabelInvoice(req, res) {
   const dto = await decorateOne(tenantId, fresh);
   let labelOrder = { ...dto };
   try {
-    labelOrder = { ...dto, ...(await packingSlipWarehouse(tenantId, fresh.warehouseCode || 'WH-001')) };
+    labelOrder = { ...dto, ...(await packingSlipExtras(tenantId, fresh)) };
   } catch { /* enrich best-effort */ }
   return successResponse(res, {
     ...dto,
     labelHtml: labelInvoiceHtml(labelOrder, subOrderId),
-  }, 'Label + Invoice ready (4×6)');
+    ...(shopifyWarning ? { shopifyWarning } : {}),
+  }, shopifyWarning || 'Label + Invoice ready (4×6)');
 }
 
 async function cancelLabel(req, res) {
@@ -625,7 +731,7 @@ async function cancelLabel(req, res) {
     return successResponse(res, await decorateOne(tenantId, cleared), 'Amazon label cancelled in OMSKing. Easy Ship has no cancel call, so the next label moves the same Amazon package to a new pickup slot.');
   }
   const { cancelShopifyLabel } = require('../services/ship.service');
-  const courierName = order.courier === 'Amazon Shipping' ? 'Amazon Shipping' : 'Delhivery';
+  const courierName = String(order.courier || 'Courier').trim() || 'Courier';
   await cancelShopifyLabel(tenantId, order.orderNo, { releaseReserve: false });
   const cancelled = await findMaster(tenantId, order.orderNo);
   await recordFromReq(req, {
@@ -637,7 +743,7 @@ async function cancelLabel(req, res) {
     before,
     after: { status: cancelled.status, awb: '' },
   });
-  return successResponse(res, await decorateOne(tenantId, cancelled), `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. The stock reserve stays until the order itself is cancelled.`);
+  return successResponse(res, await decorateOne(tenantId, cancelled), `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. Status is Ready to Ship. The stock reserve stays until the order itself is cancelled.`);
 }
 
 async function markPaid(req, res) {
@@ -1100,6 +1206,35 @@ async function updateItemPackage(req, res) {
   return successResponse(res, await withPackages(tenantId, await decorateOne(tenantId, order)), 'Weight and size saved');
 }
 
+/** Whole-parcel weight / L×B×H for the courier label (not per line item). */
+async function updateOrderPackage(req, res) {
+  staffOnly(req);
+  const tenantId = merchantTenant(req);
+  const order = await findMaster(tenantId, req.params.orderId);
+  if (!order) throw new HttpError(404, 'Order not found');
+  if (order.awb) throw new HttpError(400, 'Label is already generated. Cancel the label to change parcel weight or size.');
+  const { itemPackInput, parcelOf } = require('../services/packageDefaults.service');
+  const before = await parcelOf(tenantId, order);
+  const next = itemPackInput(req.body || {});
+  const cleared = !Object.values(next).some((n) => Number(n) > 0);
+  order.package = cleared
+    ? { weightKg: 0, lengthCm: 0, breadthCm: 0, heightCm: 0 }
+    : next;
+  order.markModified('package');
+  await order.save();
+  const after = await parcelOf(tenantId, order);
+  await recordFromReq(req, {
+    tenantId,
+    action: 'order.parcel_updated',
+    resourceType: 'orders',
+    resourceId: order._id,
+    resourceDisplay: order.orderNo,
+    before,
+    after,
+  });
+  return successResponse(res, await withPackages(tenantId, await decorateOne(tenantId, order)), 'Parcel weight and size saved');
+}
+
 /** Set HSN on this order line, Master SKU / product, and push to Shopify when mapped. */
 async function updateItemHsn(req, res) {
   staffOnly(req);
@@ -1511,5 +1646,5 @@ async function amazonLabel(req, res) {
 }
 
 module.exports = {
-  listOrders, orderSummary, getOrder, getCustomerHistory, syncChannelOrder, pullOrdersNow, generateLabel, generateLabelInvoice, cancelLabel, generateInvoice, markPaid, assignSubOrder, lineCost, saveLineCost, vendorUpdate, patchStatus, editOrderDetails, updateNotes, updateItemPackage, updateItemHsn, mapItemSku, bookReverse, patchReverse, cancelReverse, bookBulkLabels, bookAmazonLabels, amazonLabel, shipOrder, closeManifest, courierManifests, shippingReadiness, courierRates, handOver, handoverManifests, handoverManifest, handoverManifestPickup,
+  listOrders, orderSummary, getOrder, getCustomerHistory, syncChannelOrder, pullOrdersNow, generateLabel, generateLabelInvoice, cancelLabel, generateInvoice, markPaid, assignSubOrder, lineCost, saveLineCost, vendorUpdate, patchStatus, editOrderDetails, updateNotes, updateItemPackage, updateOrderPackage, updateItemHsn, mapItemSku, bookReverse, patchReverse, cancelReverse, bookBulkLabels, bookAmazonLabels, amazonLabel, shipOrder, closeManifest, courierManifests, shippingReadiness, courierRates, handOver, handoverManifests, handoverManifest, handoverManifestPickup,
 };

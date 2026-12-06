@@ -133,7 +133,7 @@ export default function WarehousesPage() {
         <div className="min-w-0">
           <h1 className="text-xl font-bold">Warehouses</h1>
           <p className="text-muted-foreground">
-            Inventory authority: {authority === 'oms' ? 'OMS is master' : 'Shopify is master'}.
+            Inventory authority: {authority === 'oms' ? 'OMS is master' : authority === 'off' ? 'Inventory sync off' : 'Shopify is master'}.
           </p>
         </div>
         <div className="flex shrink-0 gap-2">

@@ -1,4 +1,8 @@
-export const PACKAGE_SOURCE = { order: 'This order', product: 'Product', default: 'Default' };
+export const PACKAGE_SOURCE = {
+  order: 'This order',
+  product: 'Product',
+  default: 'Company default',
+};
 
 export function packageWeight(pack) {
   return Number(pack?.weightKg) > 0 ? `${pack.weightKg} kg` : '—';

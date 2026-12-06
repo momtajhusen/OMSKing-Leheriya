@@ -89,6 +89,8 @@ async function enqueueChannel(tenantId, userId, channel, masterSkuId) {
 }
 
 async function queueInventoryPushes(tenantId, userId, masterSkuId, onlyChannels) {
+  // Inventory sync off: no channel push or Shopify pull jobs.
+  if ((await getInventoryAuthority(tenantId)) === 'off') return [];
   const maps = await skipTenant(SkuMapping.find({
     tenantId,
     masterSkuId,
@@ -282,6 +284,12 @@ async function runInventoryJob(job, deps = {}) {
   }
   let qty = await channelQty(job.tenantId, sku._id);
   const authority = await getInventoryAuthority(job.tenantId);
+  if (authority === 'off') {
+    const summary = 'Inventory sync is off. Channel stock was left unchanged.';
+    await IntegrationJob.updateOne({ _id: job._id }, { $set: { shortSummary: summary, recordsTotal: 1, recordsProcessed: 0 } })
+      .setOptions({ skipTenantFilter: true });
+    return { skipped: true, summary };
+  }
   if (!qty.known && !(job.channel === 'shopify' && authority === 'shopify')) {
     const summary = `${job.channel} stock was not pushed. OMSKing has no stock record for ${sku.code} yet, so the channel's stock was left as it is.`;
     await IntegrationJob.updateOne({ _id: job._id }, { $set: { shortSummary: summary, recordsTotal: 1, recordsProcessed: 0 } })

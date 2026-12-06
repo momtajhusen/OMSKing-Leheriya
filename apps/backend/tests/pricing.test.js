@@ -86,6 +86,19 @@ test('a company sees the payment instructions, and marking the month paid opens 
   assert.match(message, /Growth trial/);
   assert.match(message, /Share the UPI reference/);
 
+  const noPay = subscriptionMessage({
+    status: 'active',
+    plan: 'starter',
+    planExpiresAt: null,
+    orders: 2,
+    bill: 1000,
+    payment: null,
+    paid: null,
+  });
+  assert.match(noPay, /subscription bill|this month's bill|monthly bill/i);
+  assert.doesNotMatch(noPay, /OMSKing has not added payment details yet\. Contact the platform admin/);
+  assert.doesNotMatch(noPay, /Contact the platform admin/);
+
   const { tenant } = await provisionMerchant({
     name: `Bill Shop ${Date.now()}`,
     ownerEmail: `bill-${Date.now()}@example.com`,

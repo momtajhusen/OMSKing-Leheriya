@@ -125,3 +125,43 @@ test('without logo the packing slip still shows brand text', () => {
   assert.match(html, /class="brand-mark"/);
   assert.doesNotMatch(html, /class="brand-logo"/);
 });
+
+test('label dates render in Asia/Kolkata (IST), not UTC wall clock', () => {
+  // 2026-11-17T05:17:00.000Z → 10:47 IST
+  const html = labelHtml({ ...sample, createdAt: '2026-11-17T05:17:00.000Z' });
+  assert.match(html, /10:47/);
+  assert.doesNotMatch(html, /05:17/);
+});
+
+test('Dim|Wt uses order.pack / weightKg when item.pack is missing (package defaults)', () => {
+  const html = labelHtml({
+    ...sample,
+    weightKg: 0.45,
+    pack: { lengthCm: 10, breadthCm: 10, heightCm: 10, weightKg: 0.45 },
+    items: [{ name: 'Dupatta', sku: 'X1', qty: 1, price: 500, gst: 5 }],
+  });
+  assert.match(html, /10x10x10 cm/);
+  assert.match(html, /0\.45 Kg/);
+});
+
+test('Delhi seller to Delhi buyer shows CGST+SGST on label GST column, not blank IGST', () => {
+  const html = labelInvoiceHtml({
+    ...sample,
+    shipState: 'Delhi',
+    warehouseState: 'Delhi',
+    items: [{ ...sample.items[0], gst: 5 }],
+  });
+  assert.match(html, />\s*GST\s*</);
+  assert.doesNotMatch(html, /<th class="r">IGST<\/th>/);
+  assert.match(html, /CGST: ₹/);
+  assert.match(html, /SGST: ₹/);
+  // One Grand Total on the compact invoice sheet (no duplicate footer).
+  assert.equal((html.match(/Grand Total:/g) || []).length, 1);
+});
+
+test('print title is channel-order based for Save as PDF filename', () => {
+  const html = labelInvoiceHtml(sample);
+  assert.match(html, /<title>69945-LEH-label-invoice<\/title>/);
+  const one = labelHtml(sample);
+  assert.match(one, /<title>69945-LEH-label<\/title>/);
+});

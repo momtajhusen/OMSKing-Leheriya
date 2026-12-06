@@ -271,7 +271,7 @@ test('booking a Shopify order on Amazon Shipping needs no typed AWB, stores the 
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-AS' });
   assert.equal(order.awb, 'ATS123456');
   assert.equal(order.courier, 'Amazon Shipping');
-  assert.equal(order.status, 'Dispatched');
+  assert.equal(order.status, 'Ready to Ship');
   assert.equal((await courierLabelPdf(tenant._id, 'SHP-AS')).toString(), PDF.toString());
 
   const before = amazon.calls.length;

@@ -235,7 +235,8 @@ async function bookShopifyNow(tenantId, orderNo, deps = {}) {
   async function stampDelhiveryOrder(ship) {
     order.awb = ship.awb;
     order.courier = 'Delhivery';
-    if (!NO_LABEL_STATUS.includes(order.status)) order.status = 'Dispatched';
+    // Ready to Ship until courier pickup — never Dispatched just because Shopify was marked fulfilled.
+    if (!NO_LABEL_STATUS.includes(order.status)) order.status = 'Ready to Ship';
     order.labelGeneratedAt = order.labelGeneratedAt || ship.bookedAt || new Date();
     await order.save();
   }
@@ -271,7 +272,7 @@ async function bookShopifyNow(tenantId, orderNo, deps = {}) {
       throw err;
     }
     await delhivery.serviceable(creds, { pincode, paymentMode: pay, request });
-    const pack = await orderPackage(tenantId, order.items || []);
+    const pack = await orderPackage(tenantId, order);
     const booked = await delhivery.book(creds, {
       ...pack,
       name: order.customer || 'Customer',
@@ -355,12 +356,7 @@ async function bookOtherCourierNow(tenantId, orderNo, { courier, awb } = {}, dep
   if (reused) throw new HttpError(400, `AWB ${tracking} is already used on order ${reused.orderNo}.`);
   const shopCreds = deps.shopifyCreds || await require('./shopifyAuth.service').shopifyCreds(tenantId);
   if (!shopify.hasShopifyAuth(shopCreds)) throw new HttpError(400, 'Shopify shop URL and admin token are missing.');
-  const fulfilled = await pushShopifyTracking(shopCreds, {
-    orderId: order.externalOrderId || order.orderNo,
-    trackingNumber: tracking,
-    company: account.name,
-    request: deps.shopifyRequest,
-  });
+  // Stamp AWB before Shopify so a fulfill failure still shows Courier/AWB on the order.
   const shipment = await saveShipment({
     tenantId,
     orderNo: order.orderNo,
@@ -369,15 +365,22 @@ async function bookOtherCourierNow(tenantId, orderNo, { courier, awb } = {}, dep
     awb: tracking,
     status: 'booked',
     warehouseCode: 'WH-001',
-    shopifyFulfillmentId: fulfilled.fulfillmentId,
     bookedAt: new Date(),
   });
   order.awb = tracking;
   order.courier = account.name;
   order.labelPaymentMode = pay;
-  order.status = 'Dispatched';
+  order.status = 'Ready to Ship';
   order.labelGeneratedAt = new Date();
   await order.save();
+  const fulfilled = await pushShopifyTracking(shopCreds, {
+    orderId: order.externalOrderId || order.orderNo,
+    trackingNumber: tracking,
+    company: account.name,
+    request: deps.shopifyRequest,
+  });
+  shipment.shopifyFulfillmentId = fulfilled.fulfillmentId;
+  await shipment.save();
   return shipment;
 }
 
@@ -450,7 +453,7 @@ async function bookMarutiNow(tenantId, order, account, deps = {}) {
     const pincode = pinOf(order);
     if (!/^\d{6}$/.test(pincode)) throw new HttpError(400, 'This order has no 6-digit delivery pincode, so Shree Maruti was not called.');
     const pickup = await pickupWarehouse(tenantId);
-    const pack = await orderPackage(tenantId, order.items || []);
+    const pack = await orderPackage(tenantId, order);
     const booked = await maruti.book(marutiCreds(account, deps), {
       ...pack,
       name: order.customer || 'Customer',
@@ -485,7 +488,7 @@ async function bookMarutiNow(tenantId, order, account, deps = {}) {
   order.awb = shipment.awb;
   order.courier = account.name;
   order.labelPaymentMode = pay;
-  order.status = 'Dispatched';
+  order.status = 'Ready to Ship';
   order.labelGeneratedAt = order.labelGeneratedAt || new Date();
   await order.save();
   const fulfilled = await pushShopifyTracking(shopCreds, {
@@ -513,7 +516,7 @@ async function bookAmazonShippingNow(tenantId, order, account, deps = {}) {
     const pincode = pinOf(order);
     if (!/^\d{6}$/.test(pincode)) throw new HttpError(400, 'This order has no 6-digit delivery pincode, so Amazon Shipping was not called.');
     const pickup = await pickupWarehouse(tenantId);
-    const pack = await orderPackage(tenantId, order.items || []);
+    const pack = await orderPackage(tenantId, order);
     const booked = await amazonShipping.book(amazonShippingCreds(account, deps), {
       ...pack,
       name: order.customer || 'Customer',
@@ -548,7 +551,7 @@ async function bookAmazonShippingNow(tenantId, order, account, deps = {}) {
   order.awb = shipment.awb;
   order.courier = account.name;
   order.labelPaymentMode = pay;
-  order.status = 'Dispatched';
+  order.status = 'Ready to Ship';
   order.labelGeneratedAt = order.labelGeneratedAt || new Date();
   await order.save();
   const fulfilled = await pushShopifyTracking(shopCreds, {
@@ -576,7 +579,7 @@ async function bookBluedartNow(tenantId, order, account, deps = {}) {
     const pincode = pinOf(order);
     if (!/^\d{6}$/.test(pincode)) throw new HttpError(400, 'This order has no 6-digit delivery pincode, so Blue Dart was not called.');
     const pickup = await pickupWarehouse(tenantId);
-    const pack = await orderPackage(tenantId, order.items || []);
+    const pack = await orderPackage(tenantId, order);
     const booked = await bluedart.book(bluedartCreds(account, deps), {
       ...pack,
       name: order.customer || 'Customer',
@@ -609,7 +612,7 @@ async function bookBluedartNow(tenantId, order, account, deps = {}) {
   order.awb = shipment.awb;
   order.courier = account.name;
   order.labelPaymentMode = pay;
-  order.status = 'Dispatched';
+  order.status = 'Ready to Ship';
   order.labelGeneratedAt = order.labelGeneratedAt || new Date();
   await order.save();
   const fulfilled = await pushShopifyTracking(shopCreds, {
@@ -661,6 +664,26 @@ function courierDeskNote(code, api) {
   return api ? 'API booking is on.' : 'Enter the AWB from the courier portal (no API book).';
 }
 
+/** When Settings › Couriers left rate at 0, use the catalog ₹/0.5 kg so the desk never says "No rate saved". */
+function catalogRateHalfKg(code) {
+  const { findPlatform, findOwn } = require('../constants/courierCatalog');
+  const key = String(code || '').trim();
+  const own = findOwn(key);
+  if (Number(own?.rateHalfKg) > 0) return Number(own.rateHalfKg);
+  const platform = findPlatform(key)
+    || (key === 'delhivery' ? findPlatform('delhivery-surface') : null);
+  if (Number(platform?.rateHalfKg) > 0) return Number(platform.rateHalfKg);
+  // Own-only couriers with no platform twin.
+  if (key === 'shree-maruti') return 90;
+  if (key === 'delhivery') return 85;
+  return 0;
+}
+
+function effectiveRateHalfKg(code, saved) {
+  const n = Number(saved) || 0;
+  return n > 0 ? n : catalogRateHalfKg(code);
+}
+
 async function bookingCouriers(tenantId) {
   const CourierAccount = require('../models/CourierAccount');
   const rows = await skip(CourierAccount.find({ tenantId, status: 'active' }).sort({ priority: 1, name: 1 }));
@@ -668,12 +691,12 @@ async function bookingCouriers(tenantId) {
   const others = rows.filter((row) => !/^delhivery/.test(row.code) && !seen.has(row.code) && seen.add(row.code));
   const delhiveryRow = rows.find((row) => row.code === 'delhivery') || rows.find((row) => /^delhivery/.test(row.code));
   const list = [
-    { code: 'delhivery', name: 'Delhivery', api: true, rateHalfKg: Number(delhiveryRow?.rateHalfKg) || 0 },
+    { code: 'delhivery', name: 'Delhivery', api: true, rateHalfKg: effectiveRateHalfKg('delhivery', delhiveryRow?.rateHalfKg) },
     ...others.map((row) => ({
       code: row.code,
       name: row.name,
       api: row.code === AMAZON_SHIPPING || bluedartApiReady(row) || marutiApiReady(row),
-      rateHalfKg: Number(row.rateHalfKg) || 0,
+      rateHalfKg: effectiveRateHalfKg(row.code, row.rateHalfKg),
     })),
   ];
   return list.map((row) => ({
@@ -698,7 +721,7 @@ function rateEstimate(rateHalfKg, pack = {}) {
 async function courierRates(tenantId, orderNo) {
   const order = await skip(Order.findOne({ tenantId, orderNo }));
   if (!order) throw new HttpError(404, 'Order not found');
-  const pack = await orderPackage(tenantId, order.items || []);
+  const pack = await orderPackage(tenantId, order);
   const couriers = await bookingCouriers(tenantId);
   return {
     package: pack.weightGrams ? pack : null,
@@ -714,37 +737,114 @@ function falsePrePickupNdr(shipment) {
   return events.every((row) => /not picked|pickup scheduled|pending pickup|pickup request|manifest/i.test(String(row.detail || '')));
 }
 
+/** Map shipment.courier / order.courier display names to booking codes. */
+function shipmentCourierCode(value) {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return '';
+  if (/^delhivery/.test(raw)) return 'delhivery';
+  if (/blue\s*dart|bluedart/.test(raw)) return BLUE_DART;
+  if (/shree[-\s]?maruti|^maruti$/.test(raw)) return SHREE_MARUTI;
+  if (/amazon/.test(raw)) return AMAZON_SHIPPING;
+  return raw;
+}
+
+const CANCELABLE_COURIERS = new Set(['delhivery', AMAZON_SHIPPING, BLUE_DART, SHREE_MARUTI]);
+
+/** Booked shipment for this order — match by AWB on the order when present; accept display-name courier values. */
+async function findBookedShipment(tenantId, order) {
+  const orderNo = order.orderNo;
+  const awb = String(order.awb || '').trim();
+  const booked = await skip(Shipment.find({ tenantId, orderNo, status: 'booked' }).sort({ bookedAt: -1 }));
+  if (awb) {
+    const byAwb = booked.find((row) => String(row.awb || '').trim() === awb);
+    if (byAwb) return byAwb;
+  }
+  const known = booked.find((row) => CANCELABLE_COURIERS.has(shipmentCourierCode(row.courier)));
+  if (known) return known;
+  return booked[0] || null;
+}
+
+async function cancelCourierBooking(tenantId, code, shipment, deps = {}) {
+  if (code === AMAZON_SHIPPING) {
+    const CourierAccount = require('../models/CourierAccount');
+    const account = deps.amazonShippingCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: AMAZON_SHIPPING }));
+    await amazonShipping.cancel(amazonShippingCreds(account, deps), shipment.channelPackageId, { request: deps.amazonShippingRequest });
+    return;
+  }
+  if (code === BLUE_DART) {
+    const CourierAccount = require('../models/CourierAccount');
+    const account = deps.bluedartCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: BLUE_DART, status: 'active' }));
+    await bluedart.cancel(bluedartCreds(account, deps), shipment.awb, { request: deps.bluedartRequest });
+    return;
+  }
+  if (code === SHREE_MARUTI) {
+    const CourierAccount = require('../models/CourierAccount');
+    const account = deps.marutiCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: SHREE_MARUTI, status: 'active' }));
+    await maruti.cancel(marutiCreds(account, deps), { awb: shipment.awb, shipmentId: shipment.channelPackageId }, { request: deps.marutiRequest });
+    return;
+  }
+  if (code === 'delhivery') {
+    const creds = deps.delhiveryCreds || await delhiveryCreds(tenantId);
+    await delhivery.cancelAwb(creds, shipment.awb, { request: deps.delhiveryRequest });
+    return;
+  }
+  throw new HttpError(400, `Courier "${code || 'unknown'}" cannot be cancelled from OMSKing.`);
+}
+
 async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, deps = {} } = {}) {
   const order = await skip(Order.findOne({ tenantId, orderNo }));
   if (!order) throw new HttpError(404, 'Order not found');
-  const shipment = await skip(Shipment.findOne({
-    tenantId, orderNo, status: 'booked', courier: { $in: ['delhivery', AMAZON_SHIPPING, BLUE_DART, SHREE_MARUTI] },
-  }));
-  if (!shipment) throw new HttpError(400, 'This order has no Delhivery, Amazon Shipping, Blue Dart, or Shree Maruti AWB to cancel.');
+
+  let shipment = await findBookedShipment(tenantId, order);
+  const orderAwb = String(order.awb || '').trim();
+  // Orphan: AWB on master order but no booked shipment row (or courier stored as "Bluedart").
+  if (!shipment && orderAwb) {
+    shipment = {
+      awb: orderAwb,
+      courier: order.courier || '',
+      channelPackageId: '',
+      shopifyFulfillmentId: '',
+      deliveryStatus: '',
+      courierCancelledAt: null,
+      trackingEvents: [],
+      async save() { /* ephemeral — persisted below if we create a cancel row */ },
+    };
+  }
+  if (!shipment || !String(shipment.awb || '').trim()) {
+    throw new HttpError(400, 'This order has no AWB to cancel. Nothing is booked on the order or in shipments.');
+  }
+
+  const code = shipmentCourierCode(shipment.courier) || shipmentCourierCode(order.courier);
+  if (!CANCELABLE_COURIERS.has(code)) {
+    throw new HttpError(
+      400,
+      `AWB ${shipment.awb} is on courier "${shipment.courier || order.courier || 'unknown'}", which OMSKing cannot cancel. Clear it in the courier portal, then Cancel Label again.`,
+    );
+  }
+
   const moved = leftWarehouse(order) || (MOVED_SCANS.includes(shipment.deliveryStatus) && !falsePrePickupNdr(shipment));
   if (moved) {
     throw new HttpError(400, 'The courier already picked this parcel up, so the label cannot be cancelled. Mark it RTO instead.');
   }
+
   if (!shipment.courierCancelledAt) {
-    if (shipment.courier === AMAZON_SHIPPING) {
-      const CourierAccount = require('../models/CourierAccount');
-      const account = deps.amazonShippingCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: AMAZON_SHIPPING }));
-      await amazonShipping.cancel(amazonShippingCreds(account, deps), shipment.channelPackageId, { request: deps.amazonShippingRequest });
-    } else if (shipment.courier === BLUE_DART) {
-      const CourierAccount = require('../models/CourierAccount');
-      const account = deps.bluedartCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: BLUE_DART, status: 'active' }));
-      await bluedart.cancel(bluedartCreds(account, deps), shipment.awb, { request: deps.bluedartRequest });
-    } else if (shipment.courier === SHREE_MARUTI) {
-      const CourierAccount = require('../models/CourierAccount');
-      const account = deps.marutiCreds ? null : await skip(CourierAccount.findOne({ tenantId, code: SHREE_MARUTI, status: 'active' }));
-      await maruti.cancel(marutiCreds(account, deps), { awb: shipment.awb, shipmentId: shipment.channelPackageId }, { request: deps.marutiRequest });
-    } else {
-      const creds = deps.delhiveryCreds || await delhiveryCreds(tenantId);
-      await delhivery.cancelAwb(creds, shipment.awb, { request: deps.delhiveryRequest });
+    try {
+      await cancelCourierBooking(tenantId, code, shipment, deps);
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      const next = new HttpError(
+        Number(err.statusCode) || 502,
+        err.message || `${code} did not cancel AWB ${shipment.awb}.`,
+      );
+      if (err.terminal) next.terminal = true;
+      throw next;
     }
-    shipment.courierCancelledAt = new Date();
-    await shipment.save();
+    if (typeof shipment.save === 'function' && shipment._id) {
+      shipment.courierCancelledAt = new Date();
+      await shipment.save();
+    }
   }
+
   // Clear Shopify fulfillment by stored id, or look up live fulfillments on the order.
   const shopCreds = deps.shopifyCreds || await require('./shopifyAuth.service').shopifyCreds(tenantId);
   if (shopify.hasShopifyAuth(shopCreds)) {
@@ -754,14 +854,33 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
       request: deps.shopifyRequest,
     });
   }
-  shipment.shopifyFulfillmentId = '';
-  shipment.status = 'cancelled';
-  shipment.cancelledAt = new Date();
-  if (releaseReserve) {
-    await releaseHeld(tenantId, order);
-    shipment.reserveReleased = true;
+
+  if (shipment._id) {
+    shipment.shopifyFulfillmentId = '';
+    shipment.status = 'cancelled';
+    shipment.cancelledAt = new Date();
+    if (releaseReserve) {
+      await releaseHeld(tenantId, order);
+      shipment.reserveReleased = true;
+    }
+    await shipment.save();
+  } else {
+    // Persist a cancelled stub so retries do not invent a second booking history gap.
+    await saveShipment({
+      tenantId,
+      orderNo: order.orderNo,
+      channel: 'shopify',
+      courier: code,
+      awb: orderAwb,
+      status: 'cancelled',
+      warehouseCode: 'WH-001',
+      courierCancelledAt: new Date(),
+      cancelledAt: new Date(),
+      bookedAt: order.labelGeneratedAt || new Date(),
+    });
+    if (releaseReserve) await releaseHeld(tenantId, order);
   }
-  await shipment.save();
+
   order.awb = '';
   order.courier = '';
   order.labelGeneratedAt = null;
@@ -769,9 +888,10 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
   order.manifestNo = '';
   order.manifestPickupId = '';
   order.pickedUpAt = null;
-  order.status = 'New';
+  // Back to Ready to Ship so ops can rebook — never leave Dispatched after a successful cancel.
+  if (!['Cancelled', 'Delivered'].includes(order.status)) order.status = 'Ready to Ship';
   await order.save();
-  return shipment;
+  return shipment._id ? shipment : { awb: orderAwb, courier: code, status: 'cancelled' };
 }
 
 async function releaseHeld(tenantId, order) {
@@ -1002,7 +1122,7 @@ async function bookReversePickup(tenantId, order, { courier, reason, awb, deps =
   const note = String(reason || 'Customer reverse pickup').trim();
   const pincode = pinOf(order);
   const pack = !finalAwb && (isDelhiveryReverse(courierName) || isBluedartReverse(courierName))
-    ? await orderPackage(tenantId, order.items || [])
+    ? await orderPackage(tenantId, order)
     : null;
   const pickup = !finalAwb && (isDelhiveryReverse(courierName) || isBluedartReverse(courierName))
     ? await pickupWarehouse(tenantId)

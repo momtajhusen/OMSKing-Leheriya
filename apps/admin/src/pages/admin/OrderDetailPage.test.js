@@ -109,16 +109,18 @@ test('an unmapped order line can be mapped to a Master SKU right inside the orde
   assert.match(items, /can\(PERMISSIONS\.CATALOG_EDIT\)/, 'only catalog editors see the map option');
   assert.match(items, />\s*Map SKU\s*</);
   assert.match(page, /mapItemSku\(order\.id, \{\s*sku: mapItem\.sku,\s*masterSkuCode: mapCode,\s*createMaster,/);
-  assert.equal(page.includes('/master-skus'), false, 'Map modal does not open a Master SKU search list');
-  assert.equal(page.includes('map-master-sku-list'), false, 'no datalist dropdown of catalog SKUs');
+  assert.match(page, /api\.get\('\/master-skus', \{ params: \{ q, page: 1, limit: 20 \} \}\)/, 'Map modal searches this company catalog');
+  assert.match(page, /masterHits\.map/, 'clickable Master SKU results, not a browser datalist');
+  assert.equal(page.includes('map-master-sku-list'), false, 'no native datalist');
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
   assert.match(store, /\/map-sku`/);
 });
 
 test('Map SKU modal can create a new Master SKU when the catalog has none yet', () => {
-  assert.match(page, /New Master SKU/);
+  assert.match(page, /Create new Master SKU/);
   assert.match(page, /createMaster:\s*true/);
-  assert.match(page, /createMaster/);
+  assert.match(page, /suggestMasterCode\(item\)/, 'create path prefills a code from the order line title');
+  assert.match(page, /mapItem\.price/);
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
   assert.match(store, /createMaster/);
 });
@@ -190,35 +192,47 @@ test('Customer & address has an Order notes field that editors can save', () => 
   assert.match(store, /api\.patch\(`\/orders\/\$\{encodeURIComponent\(orderId\)\}\/notes`, \{ notes \}\)/);
 });
 
-test('Order items shows each line weight and L × B × H with where it comes from', async () => {
+test('status badge and Shipment AWB open the courier track page in a new browser tab', () => {
+  assert.match(page, /courierTrackUrl\(order\.courier, order\.awb\)/);
+  assert.match(page, /Open courier tracking in a new tab/);
+  assert.match(page, /target="_blank"/);
+  const shipment = page.slice(page.indexOf('<CardTitle>Shipment</CardTitle>'), page.indexOf('Myntra lines') > 0 ? page.indexOf('Myntra lines') : page.indexOf('Order items'));
+  assert.match(shipment, /courierTrackUrl\(order\.courier, order\.awb\)/);
+  assert.match(shipment, /grid-cols-\[7rem_1fr\]/, 'label and value sit side by side');
+  assert.match(shipment, /font-medium text-foreground/);
+});
+
+test('Order details shows editable whole-parcel weight and size (not per line item)', async () => {
   const { packageWeight, packageSize, PACKAGE_SOURCE, packageForm } = await import('../../lib/itemPackage.js');
   assert.equal(packageWeight({ weightKg: 0.5 }), '0.5 kg');
   assert.equal(packageWeight({ weightKg: 0 }), '—');
   assert.equal(packageSize({ lengthCm: 30, breadthCm: 25, heightCm: 5 }), '30 × 25 × 5 cm');
   assert.equal(packageSize(null), '—');
-  assert.equal(PACKAGE_SOURCE.default, 'Default');
+  assert.equal(PACKAGE_SOURCE.default, 'Company default');
   assert.deepEqual(packageForm({ weightKg: 0.5, lengthCm: 30, breadthCm: 25, heightCm: 5, source: 'default' }), { weightKg: '0.5', lengthCm: '30', breadthCm: '25', heightCm: '5' });
+  const customer = page.slice(page.indexOf('<CardTitle>Customer & address</CardTitle>'), page.indexOf('<CardTitle>Shipment</CardTitle>'));
+  assert.match(customer, /Parcel weight/);
+  assert.match(customer, /packageWeight\(order\.package\)/);
+  assert.match(customer, /packageSize\(order\.package\)/);
+  assert.match(customer, /Whole box for the courier label/);
   const items = page.slice(page.indexOf('<CardTitle>Order items</CardTitle>'), page.indexOf('Fulfilment & vendor tracking'));
   assert.match(items, /<TableHead>HSN<\/TableHead>/);
-  assert.match(items, /<TableHead>Weight<\/TableHead>/);
-  assert.match(items, /<TableHead>Size \(L × B × H\)<\/TableHead>/);
-  assert.match(items, /packageWeight\(item\.package\)/);
-  assert.match(items, /packageSize\(item\.package\)/);
-  assert.match(items, /PACKAGE_SOURCE\[item\.package\.source\]/);
+  assert.doesNotMatch(items, /<TableHead>Weight<\/TableHead>/);
+  assert.doesNotMatch(items, /<TableHead>Size \(L × B × H\)<\/TableHead>/);
 });
 
-test('editors change one line weight and L/B/H from Order items until the label is generated', () => {
-  const items = page.slice(page.indexOf('<CardTitle>Order items</CardTitle>'), page.indexOf('Fulfilment & vendor tracking'));
-  assert.match(items, /can\(PERMISSIONS\.ORDERS_EDIT\) && !order\.awb/);
-  assert.match(items, /openPack\(item, index\)/);
-  assert.match(page, /saveItemPackage\(order\.id, packItem\.index, packForm\)/);
+test('editors change parcel weight and L/B/H from order details until the label is generated', () => {
+  assert.match(page, /const openPack = \(\) =>/);
+  assert.match(page, /onClick=\{openPack\}/);
+  assert.match(page, /saveOrderPackage\(order\.id, packForm\)/);
+  assert.match(page, /Parcel weight & size/);
   for (const label of ['Weight \\(kg\\)', 'Length \\(cm\\)', 'Breadth \\(cm\\)', 'Height \\(cm\\)']) {
     assert.match(page, new RegExp(label));
   }
   assert.match(page, /fetchOrder\(orderId\)\.finally/, 'detail page always fetches the full order before paint');
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
-  assert.match(store, /saveItemPackage: async \(id, index, body\) =>/);
-  assert.match(store, /api\.patch\(`\/orders\/\$\{encodeURIComponent\(orderId\)\}\/items\/\$\{index\}\/package`, body\)/);
+  assert.match(store, /saveOrderPackage: async \(id, body\) =>/);
+  assert.match(store, /api\.patch\(`\/orders\/\$\{encodeURIComponent\(orderId\)\}\/package`, body\)/);
 });
 
 test('editors change HSN on an order line before invoice, and the store patches /items/:index/hsn', () => {
@@ -280,12 +294,17 @@ test('Generate Label asks which courier first: Delhivery by default, any enabled
   assert.match(page, /courierOptionText\(courier\)/);
   assert.match(page, /rateNote\(picked, labelPackage\)/);
   assert.match(page, /courierChoice\(labelCouriers, courierCode\)/);
-  assert.match(page, /setCourierCode\('delhivery'\)/);
+  assert.match(page, /setCourierCode\(''\)/);
+  assert.match(page, /Select courier/);
   assert.match(page, /labelRequest\(picked, labelAwb\)/);
   assert.match(page, /generateLabel\(order\.id, undefined, request\.body\)/);
   assert.match(page, /onClick=\{\(\) => openLabel\(false\)\}/);
   assert.match(page, /Generate Label & Invoice/);
   assert.match(page, /generateLabelInvoice/);
+  // Label and Label+Invoice share the same courier dialog (no silent reprint skip).
+  assert.doesNotMatch(page, /withInvoice && order\.awb/);
+  assert.match(page, /Same booking dialog as Generate Label|Pick a courier/);
+  assert.match(page, /Choose a courier/);
 });
 
 test('order header keeps All orders, Sync, and Label & Invoice on the front; rest in Actions', () => {

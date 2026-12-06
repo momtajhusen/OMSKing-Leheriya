@@ -339,7 +339,8 @@ test('custom Shopify lines (no SKU, no variant) still fill the items table — l
   assert.equal(mapped.items.length, 2, 'custom B2B lines must not leave Order items blank');
   assert.equal(mapped.items[0].qty, 5);
   assert.equal(mapped.items[1].qty, 15);
-  assert.equal(mapped.items[0].sku, 'LINE-51534339801181');
+  assert.equal(mapped.items[0].sku, 'CUSTOM-PREMIUM-MODAL-SILK-DUPATTA-HAND-DYED');
+  assert.equal(mapped.items[1].sku, 'CUSTOM-PREMIUM-SILK-PATCHWORK-DUPATTA-HANDCRAFTED');
   assert.equal(mapped.items[1].name, 'Premium Silk Patchwork Dupatta - Handcrafted');
   assert.equal(mapped.status, 'Cancelled');
 });

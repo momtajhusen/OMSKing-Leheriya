@@ -74,7 +74,9 @@ function planLabel(plan) {
 
 function paySentence(payment) {
   const line = payLine(payment);
-  if (!line) return 'OMSKing has not added payment details yet. Contact the platform admin.';
+  if (!line) {
+    return 'Payment details for this month\'s bill will appear here once OMSKing publishes UPI or bank info. You can keep using the app meanwhile.';
+  }
   return `Pay ${line}.`;
 }
 

@@ -75,7 +75,7 @@ export default function ProductThumb({ name, src, sku, size = 'sm', className })
 function itemLabel(item) {
   const sku = String(item?.sku || '').trim();
   const name = String(item?.name || item?.title || '').trim();
-  if (/^(VAR|PROD|LINE)-/i.test(sku)) return name || sku;
+  if (/^(VAR|PROD|LINE|CUSTOM)-/i.test(sku)) return name || sku;
   return sku || name || 'Item';
 }
 

@@ -44,11 +44,12 @@ function expandKeys(keys) {
 
 function indexImages(products, masters, mappings) {
   const byProduct = new Map();
+  const bySku = new Map();
   products.forEach((product) => {
     const url = firstImage(product.images);
     if (url) byProduct.set(String(product._id), url);
+    if (url && product.name) remember(bySku, product.name, url);
   });
-  const bySku = new Map();
   const variantPhoto = new Map();
   [...mappings]
     .sort((a, b) => Number(b.channel === 'shopify') - Number(a.channel === 'shopify'))
@@ -57,6 +58,7 @@ function indexImages(products, masters, mappings) {
       if (!url) return;
       remember(bySku, mapping.channelSkuCode, url);
       remember(bySku, mapping.channelVariantId, url);
+      remember(bySku, mapping.channelTitle, url);
       const master = String(mapping.masterSkuId || '');
       if (master && !variantPhoto.has(master)) variantPhoto.set(master, url);
     });
@@ -66,6 +68,7 @@ function indexImages(products, masters, mappings) {
     if (!url) return;
     urlForMaster.set(String(master._id), url);
     remember(bySku, master.code, url);
+    remember(bySku, master.name, url);
     bySku.set(`id:${master._id}`, url);
   });
   mappings.forEach((mapping) => {
@@ -73,16 +76,17 @@ function indexImages(products, masters, mappings) {
     if (!url) return;
     remember(bySku, mapping.channelSkuCode, url);
     remember(bySku, mapping.channelVariantId, url);
+    remember(bySku, mapping.channelTitle, url);
   });
   return bySku;
 }
 
 async function imagesForCatalog(tenantId) {
   const [products, masters, mappings] = await Promise.all([
-    Product.find({ tenantId }).select('images').setOptions({ skipTenantFilter: true }).lean(),
-    MasterSku.find({ tenantId }).select('code productId').setOptions({ skipTenantFilter: true }).lean(),
+    Product.find({ tenantId }).select('images name').setOptions({ skipTenantFilter: true }).lean(),
+    MasterSku.find({ tenantId }).select('code name productId').setOptions({ skipTenantFilter: true }).lean(),
     SkuMapping.find({ tenantId, masterSkuId: { $ne: null } })
-      .select('channel channelSkuCode channelVariantId masterSkuId imageUrl')
+      .select('channel channelSkuCode channelVariantId channelTitle masterSkuId imageUrl')
       .setOptions({ skipTenantFilter: true })
       .lean(),
   ]);
@@ -94,25 +98,32 @@ async function imagesForKeys(tenantId, keys) {
   if (!wanted.length) return new Map();
   const codes = [...new Set(wanted.map((key) => key.toUpperCase()))];
   const norms = [...new Set(wanted.map((key) => key.toUpperCase().replace(/\s+/g, '')))];
+  const titles = [...new Set(wanted.map((key) => String(key || '').trim()).filter((key) => key.length >= 4))];
   const mappings = await SkuMapping.find({
     tenantId,
     masterSkuId: { $ne: null },
     $or: [
       { channelSkuCodeNorm: { $in: norms } },
       { channelVariantId: { $in: wanted } },
+      ...(titles.length ? [{ channelTitle: { $in: titles } }] : []),
     ],
-  }).select('channel channelSkuCode channelVariantId masterSkuId imageUrl').setOptions({ skipTenantFilter: true }).lean();
+  }).select('channel channelSkuCode channelVariantId channelTitle masterSkuId imageUrl').setOptions({ skipTenantFilter: true }).lean();
   const masterIds = mappings.map((row) => row.masterSkuId).filter(Boolean);
   const masters = await MasterSku.find({
     tenantId,
     $or: [
       { code: { $in: codes } },
+      ...(titles.length ? [{ name: { $in: titles } }] : []),
       ...(masterIds.length ? [{ _id: { $in: masterIds } }] : []),
     ],
-  }).select('code productId').setOptions({ skipTenantFilter: true }).lean();
+  }).select('code name productId').setOptions({ skipTenantFilter: true }).lean();
   const productIds = [...new Set(masters.map((row) => String(row.productId || '')).filter(Boolean))];
-  const products = productIds.length
-    ? await Product.find({ tenantId, _id: { $in: productIds } }).select('images').setOptions({ skipTenantFilter: true }).lean()
+  const productOr = [
+    ...(productIds.length ? [{ _id: { $in: productIds } }] : []),
+    ...(titles.length ? [{ name: { $in: titles } }] : []),
+  ];
+  const products = productOr.length
+    ? await Product.find({ tenantId, $or: productOr }).select('images name').setOptions({ skipTenantFilter: true }).lean()
     : [];
   return indexImages(products, masters, mappings);
 }
@@ -128,6 +139,7 @@ function withImage(row, bySku) {
   if (own) return row;
   const url = firstImage([
     imageForSku(bySku, row.sku || row.code),
+    imageForSku(bySku, row.name || row.title || row.channelTitle),
     row.masterSkuId ? bySku.get(`id:${row.masterSkuId}`) : '',
   ]);
   if (url) return { ...row, imageUrl: url };

@@ -8,8 +8,17 @@ function escapeHtml(value) {
   }[char]));
 }
 
-export function openPrintHtml(html, filename = 'omsking-document.html') {
+function printFilenameFromHtml(html, fallback = 'omsking-document.html') {
+  const title = String(html || '').match(/<title>([^<]*)<\/title>/i)?.[1]?.trim();
+  if (!title) return fallback;
+  const safe = title.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'omsking-document';
+  return /\.html?$/i.test(safe) ? safe : `${safe}.html`;
+}
+
+export function openPrintHtml(html, filename) {
+  const name = filename || printFilenameFromHtml(html);
   // Auto-print after paint so Chrome uses @page size before the user changes margins.
+  // Save as PDF uses <title> (e.g. 70155-LEH-label-invoice) as the default file name.
   const withPrint = /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, `<script>
 (function () {
@@ -30,7 +39,7 @@ export function openPrintHtml(html, filename = 'omsking-document.html') {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename;
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
 }

@@ -117,7 +117,48 @@ async function itemPackages(tenantId, items = []) {
   });
 }
 
-async function orderPackage(tenantId, items = []) {
+function asOrderAndItems(itemsOrOrder) {
+  if (itemsOrOrder && !Array.isArray(itemsOrOrder) && Array.isArray(itemsOrOrder.items)) {
+    return { order: itemsOrOrder, items: itemsOrOrder.items || [] };
+  }
+  return { order: null, items: itemsOrOrder || [] };
+}
+
+function parcelFromOwn(own) {
+  const weightKg = Number(own.weightKg) || 0;
+  const lengthCm = Number(own.lengthCm) || 0;
+  const breadthCm = Number(own.breadthCm) || 0;
+  const heightCm = Number(own.heightCm) || 0;
+  if (!weightKg && !(lengthCm || breadthCm || heightCm)) return null;
+  return {
+    weightGrams: Math.round(weightKg * 1000),
+    lengthCm,
+    breadthCm,
+    heightCm,
+  };
+}
+
+/** Effective parcel for UI: saved order.package, else company default. */
+async function parcelOf(tenantId, order) {
+  const defaults = view(await Tenant.findById(tenantId));
+  const own = order?.package || {};
+  if (PACK_KEYS.some((key) => Number(own[key]) > 0)) {
+    const out = {};
+    PACK_KEYS.forEach((key) => { out[key] = Number(own[key]) > 0 ? Number(own[key]) : defaults[key]; });
+    return { ...out, source: 'order' };
+  }
+  return { ...defaults, source: 'default' };
+}
+
+/**
+ * Courier booking pack. Prefer whole-order package when set; else sum line packs.
+ * Pass the order document `{ items, package }` or a plain items array (legacy).
+ */
+async function orderPackage(tenantId, itemsOrOrder = []) {
+  const { order, items } = asOrderAndItems(itemsOrOrder);
+  const fromParcel = parcelFromOwn(order?.package || {});
+  if (fromParcel?.weightGrams) return fromParcel;
+
   const packs = await itemPackages(tenantId, items);
   let weightKg = 0;
   let lengthCm = 0;
@@ -131,8 +172,27 @@ async function orderPackage(tenantId, items = []) {
     breadthCm = Math.max(breadthCm, pack.breadthCm);
     heightCm += pack.heightCm * qty;
   });
-  if (!weightKg) return {};
+  if (!weightKg) {
+    // Fall back to company default so Dim|Wt / rates are never blank.
+    const defaults = view(await Tenant.findById(tenantId));
+    if (!(defaults.weightKg > 0)) return {};
+    return {
+      weightGrams: Math.round(defaults.weightKg * 1000),
+      lengthCm: defaults.lengthCm,
+      breadthCm: defaults.breadthCm,
+      heightCm: defaults.heightCm,
+    };
+  }
   return { weightGrams: Math.round(weightKg * 1000), lengthCm, breadthCm, heightCm };
 }
 
-module.exports = { getPackageDefaults, savePackageDefaults, skuPackage, effectivePackage, itemPackInput, itemPackages, orderPackage };
+module.exports = {
+  getPackageDefaults,
+  savePackageDefaults,
+  skuPackage,
+  effectivePackage,
+  itemPackInput,
+  itemPackages,
+  orderPackage,
+  parcelOf,
+};

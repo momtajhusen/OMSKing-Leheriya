@@ -206,7 +206,9 @@ const useOrderStore = create((set, get) => ({
     try {
       const { data } = await api.post(`/orders/${encodeURIComponent(orderId)}/label`, { ...extra, ...(subOrderId ? { subOrderId } : {}) });
       openPrintHtml(data.data.labelHtml);
-      return get().putOrder(data.data);
+      const next = get().putOrder(data.data);
+      if (data.data?.shopifyWarning) return { ...next, shopifyWarning: data.data.shopifyWarning };
+      return next;
     } catch (err) {
       return { error: apiError(err, 'Could not generate label') };
     }
@@ -219,7 +221,9 @@ const useOrderStore = create((set, get) => ({
     try {
       const { data } = await api.post(`/orders/${encodeURIComponent(orderId)}/label-invoice`, extra);
       openPrintHtml(data.data.labelHtml);
-      return get().putOrder(data.data);
+      const next = get().putOrder(data.data);
+      if (data.data?.shopifyWarning) return { ...next, shopifyWarning: data.data.shopifyWarning };
+      return next;
     } catch (err) {
       return { error: apiError(err, 'Could not generate label + invoice') };
     }
@@ -286,6 +290,18 @@ const useOrderStore = create((set, get) => ({
       return { ...get().putOrder(data.data), message: data.message };
     } catch (err) {
       return { error: apiError(err, 'Could not save the weight and size') };
+    }
+  },
+
+  /** Whole-parcel pack for courier label / rates. */
+  saveOrderPackage: async (id, body) => {
+    const orderId = get().orderId(id);
+    if (!orderId) return { error: 'Order not found' };
+    try {
+      const { data } = await api.patch(`/orders/${encodeURIComponent(orderId)}/package`, body);
+      return { ...get().putOrder(data.data), message: data.message };
+    } catch (err) {
+      return { error: apiError(err, 'Could not save the parcel weight and size') };
     }
   },
 

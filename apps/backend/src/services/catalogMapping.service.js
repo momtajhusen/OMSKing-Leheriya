@@ -9,6 +9,9 @@ const {
   channelSkuMatchCodes,
   normalizeBarcode,
   normalizeChannel,
+  isEphemeralChannelSku,
+  stableChannelVariantId,
+  stableChannelSkuCode,
 } = require('./skuIdentity.service');
 
 const IMPORT_ORDER = ['shopify', 'myntra', 'amazon'];
@@ -110,28 +113,49 @@ function mapMapping(row) {
   };
 }
 
+function itemMatchesMapping(item, { match, title, variantKey, stableSku }) {
+  const sku = String(item?.sku || '');
+  if (match && match.test(sku)) return true;
+  if (stableSku && normalizeSkuCode(sku) === normalizeSkuCode(stableSku)) return true;
+  if (variantKey && String(item?.channelVariantId || '').trim() === variantKey) return true;
+  const itemTitle = String(item?.name || item?.title || '').trim();
+  if (title && itemTitle && itemTitle === title && isEphemeralChannelSku(sku)) return true;
+  return false;
+}
+
 async function linkOpenOrders(tenantId, mapping) {
   if (!mapping?.masterSkuId) return;
   const sku = String(mapping.channelSkuCode || '').trim();
-  if (!sku) return;
+  const title = String(mapping.channelTitle || '').trim();
+  const variantKey = String(mapping.channelVariantId || '').trim();
+  if (!sku && !title && !variantKey) return;
   const Order = require('../models/Order');
-  const match = new RegExp(`^${sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
-  const orders = await Order.find({
-    tenantId,
-    $or: [
-      { 'items.sku': match },
-      { 'subOrders.sku': match },
-      { 'channelLines.sku': match },
-    ],
-  }).setOptions({ skipTenantFilter: true });
+  const match = sku ? new RegExp(`^${sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : null;
+  const or = [];
+  if (match) {
+    or.push({ 'items.sku': match }, { 'subOrders.sku': match }, { 'channelLines.sku': match });
+  }
+  if (variantKey) {
+    or.push({ 'items.channelVariantId': variantKey });
+  }
+  if (title) {
+    or.push(
+      { 'items.name': title, 'items.sku': { $regex: /^(LINE|CUSTOM)-/i } },
+      { 'subOrders.title': title, 'subOrders.sku': { $regex: /^(LINE|CUSTOM)-/i } },
+    );
+  }
+  if (!or.length) return;
+  const orders = await Order.find({ tenantId, $or: or }).setOptions({ skipTenantFilter: true });
   const channel = String(mapping.channel || '').toLowerCase();
+  const stableSku = stableChannelSkuCode({ sku, name: title, channelTitle: title });
   const { syncOrderReservations } = require('./orderReserve.service');
   for (const order of orders) {
     if (channel && String(order.channel || '').toLowerCase() !== channel) continue;
     let changed = false;
+    const keys = { match, title, variantKey, stableSku };
     (order.items || []).forEach((item) => {
-      if (!match.test(item.sku || '')) return;
-      if (!item.masterSkuId) {
+      if (!itemMatchesMapping(item, keys)) return;
+      if (!item.masterSkuId || String(item.masterSkuId) !== String(mapping.masterSkuId)) {
         item.masterSkuId = mapping.masterSkuId;
         changed = true;
       }
@@ -139,15 +163,29 @@ async function linkOpenOrders(tenantId, mapping) {
         item.skuMappingId = mapping._id;
         changed = true;
       }
+      if (stableSku && /^LINE-/i.test(item.sku || '')) {
+        item.sku = stableSku;
+        changed = true;
+      }
+      if (variantKey && !item.channelVariantId) {
+        item.channelVariantId = variantKey;
+        changed = true;
+      }
     });
     (order.subOrders || []).forEach((sub) => {
-      if (!match.test(sub.sku || '')) return;
-      if (!sub.masterSkuId) {
+      if (!itemMatchesMapping(sub, keys)) return;
+      if (!sub.masterSkuId || String(sub.masterSkuId) !== String(mapping.masterSkuId)) {
         sub.masterSkuId = mapping.masterSkuId;
+        changed = true;
+      }
+      if (stableSku && /^LINE-/i.test(sub.sku || '')) {
+        sub.sku = stableSku;
         changed = true;
       }
     });
     if (!changed) continue;
+    order.markModified('items');
+    order.markModified('subOrders');
     await syncOrderReservations(tenantId, order);
     await order.save();
   }
@@ -418,20 +456,52 @@ async function mapOrderItem(tenantId, userId, order, sku, masterCode, options = 
   const item = want && (order.items || []).find((row) => normalizeSkuCode(row.sku) === want);
   if (!item) throw new HttpError(404, `${sku || 'That SKU'} is not on this order`);
   const channel = normalizeChannel(order.channel);
-  let mapping = await SkuMapping.findOne({ tenantId, channel, channelSkuCodeNorm: want }).setOptions({ skipTenantFilter: true });
+  const channelSkuCode = stableChannelSkuCode(item);
+  const channelVariantId = stableChannelVariantId(item);
+  // Prefer stable variant/title key so LINE-* custom lines share one listing across orders.
+  let mapping = await SkuMapping.findOne({ tenantId, channel, channelVariantId }).setOptions({ skipTenantFilter: true });
+  if (!mapping && want) {
+    mapping = await SkuMapping.findOne({ tenantId, channel, channelSkuCodeNorm: want }).setOptions({ skipTenantFilter: true });
+  }
+  if (!mapping && channelSkuCode && normalizeSkuCode(channelSkuCode) !== want) {
+    mapping = await SkuMapping.findOne({
+      tenantId, channel, channelSkuCodeNorm: normalizeSkuCode(channelSkuCode),
+    }).setOptions({ skipTenantFilter: true });
+  }
   if (!mapping) {
     const out = await ingestListing(tenantId, userId, {
       channel,
-      channelSkuCode: item.sku,
-      title: item.name,
+      channelSkuCode,
+      channelVariantId,
+      channelProductId: item.channelProductId || '',
+      title: item.name || item.title || '',
       imageUrl: item.imageUrl,
+      price: item.price,
       channelSellingPrice: item.price,
     });
     mapping = out.mapping;
+  } else {
+    if (channelSkuCode && /^LINE-/i.test(mapping.channelSkuCode || '')) {
+      mapping.channelSkuCode = channelSkuCode;
+      mapping.channelSkuCodeNorm = normalizeSkuCode(channelSkuCode);
+    }
+    const have = String(mapping.channelVariantId || '');
+    const incomingPlaceholder = /^(title:|prod:)/i.test(channelVariantId);
+    if (!have && channelVariantId) {
+      mapping.channelVariantId = channelVariantId;
+    } else if (have && /^(title:|prod:)/i.test(have) && channelVariantId && !incomingPlaceholder) {
+      mapping.channelVariantId = channelVariantId; // upgrade placeholder → real variant id
+    }
+    if (item.name && !mapping.channelTitle) mapping.channelTitle = String(item.name);
+    if (item.imageUrl && !mapping.imageUrl) mapping.imageUrl = String(item.imageUrl);
+    await mapping.save();
   }
   if (mapping.masterSkuId) {
     const linked = await MasterSku.findById(mapping.masterSkuId).setOptions({ skipTenantFilter: true });
-    if (linked) return { master: linked, mapping };
+    if (linked) {
+      await linkOpenOrders(tenantId, mapping);
+      return { master: linked, mapping };
+    }
   }
   const existing = code
     ? await MasterSku.findOne({ tenantId, code: normalizeSkuCode(code) }).setOptions({ skipTenantFilter: true })
@@ -440,10 +510,10 @@ async function mapOrderItem(tenantId, userId, order, sku, masterCode, options = 
   if (!createMaster) throw new HttpError(404, 'Master SKU not found');
   return createMasterForListing(tenantId, userId, mapping, {
     code: code || null,
-    variantName: item.name || item.title || mapping.title || item.sku,
+    variantName: item.name || item.title || mapping.channelTitle || item.sku,
     sellingPrice: Number(item.price) || 0,
     mrp: Number(item.price) || 0,
-    barcode: item.barcode || item.sku || '',
+    barcode: item.barcode || (!isEphemeralChannelSku(item.sku) ? item.sku : '') || '',
     hsnCode: item.hsn || item.hsnCode || '',
   });
 }

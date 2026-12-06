@@ -1,4 +1,5 @@
 process.env.NODE_ENV = 'test';
+process.env.REQUIRE_LOGIN_OTP = 'false';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -83,6 +84,25 @@ test('order detail shows each item weight and L/B/H from the product, else the t
   const [saree, dupatta] = got.body.data.items;
   assert.deepEqual(saree.package, { weightKg: 1.2, lengthCm: 40, breadthCm: 30, heightCm: 10, source: 'product' });
   assert.deepEqual(dupatta.package, { ...DEFAULTS, source: 'default' });
+  assert.deepEqual(got.body.data.package, { ...DEFAULTS, source: 'default' }, 'parcel falls back to company default');
+});
+
+test('PATCH /orders/:id/package sets whole-parcel weight for the courier, not per line', async () => {
+  const { tenantId, token } = await merchant('parcel');
+  await order(tenantId, 'SHP-P-PARCEL');
+  const res = await api('PATCH', '/api/v1/orders/SHP-P-PARCEL/package', {
+    token,
+    json: { weightKg: 0.45, lengthCm: 10, breadthCm: 10, heightCm: 10 },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.deepEqual(res.body.data.package, {
+    weightKg: 0.45, lengthCm: 10, breadthCm: 10, heightCm: 10, source: 'order',
+  });
+  const saved = await Order.findOne({ tenantId, orderNo: 'SHP-P-PARCEL' }).setOptions({ skipTenantFilter: true });
+  const pack = await orderPackage(tenantId, saved);
+  assert.deepEqual(pack, { weightGrams: 450, lengthCm: 10, breadthCm: 10, heightCm: 10 });
+  const audit = await AuditLog.findOne({ tenantId, action: 'order.parcel_updated' }).setOptions({ skipTenantFilter: true });
+  assert.ok(audit);
 });
 
 test('PATCH /orders/:id/items/:index/package edits one line, audits it, feeds the courier and can be reset', async () => {

@@ -225,11 +225,15 @@ async function warehousesForChannel(tenantId, channel) {
 
 async function getInventoryAuthority(tenantId) {
   const tenant = await Tenant.findById(tenantId);
-  return tenant?.settings?.inventoryAuthority === 'shopify' ? 'shopify' : 'oms';
+  const value = String(tenant?.settings?.inventoryAuthority || 'oms');
+  if (value === 'shopify' || value === 'off') return value;
+  return 'oms';
 }
 
 async function setInventoryAuthority(tenantId, value) {
-  if (!['oms', 'shopify'].includes(value)) throw new HttpError(400, 'inventoryAuthority must be oms or shopify');
+  if (!['oms', 'shopify', 'off'].includes(value)) {
+    throw new HttpError(400, 'inventoryAuthority must be oms, shopify, or off');
+  }
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw new HttpError(404, 'Tenant not found');
   tenant.settings = tenant.settings || {};
