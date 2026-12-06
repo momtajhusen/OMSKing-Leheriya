@@ -283,7 +283,7 @@ function packingSlipSheet(model, order) {
     </div>
     <div class="row track">
       <div class="who">${escapeHtml(courierLine(order, model.awb))}</div>
-      ${barcodeSvg(model.awb, { height: 52, unit: 1.4 })}
+      ${barcodeSvg(model.awb, { height: 40, unit: 1.25 })}
     </div>
     <div class="row">
       <div class="cell pay">${escapeHtml(model.payLabel)}</div>
@@ -297,7 +297,7 @@ function packingSlipSheet(model, order) {
       </div>
     </div>
     <div class="row"><div class="cell oid" style="flex:1">Order Id: ${escapeHtml(model.channelNo)}</div></div>
-    <div class="row">
+    <div class="row items-row">
       <table class="items">
         <thead>
           <tr><th class="c">#</th><th>Product Name &amp; SKU</th><th class="c">Qty</th><th class="r">IGST</th></tr>
@@ -308,7 +308,7 @@ function packingSlipSheet(model, order) {
     <div class="row">
       <div class="cell ret" style="flex:1">
         <div><b>Return Address:</b> ${escapeHtml(returnBlock(order))}</div>
-        <div style="margin-top:6px"><b>GSTIN No.:</b> ${escapeHtml(model.gstin)}</div>
+        <div style="margin-top:4px"><b>GSTIN No.:</b> ${escapeHtml(model.gstin)}</div>
       </div>
     </div>
   </div>`;
@@ -347,7 +347,7 @@ function compactInvoiceSheet(model, order) {
         <div><b>Payment:</b> ${escapeHtml(model.payLabel)}</div>
       </div>
     </div>
-    <div class="row">
+    <div class="row items-row">
       <table class="items">
         <thead>
           <tr><th class="c">#</th><th>Item</th><th class="c">Qty</th><th class="r">Taxable</th><th class="r">Tax</th><th class="r">Total</th></tr>
@@ -359,7 +359,7 @@ function compactInvoiceSheet(model, order) {
       <div class="cell meta" style="flex:1;text-align:right">
         <div>Taxable: ₹${(Number(model.totals.taxable) || 0).toFixed(2)}</div>
         <div>CGST: ₹${(Number(model.totals.cgst) || 0).toFixed(2)} · SGST: ₹${(Number(model.totals.sgst) || 0).toFixed(2)} · IGST: ₹${(Number(model.totals.igst) || 0).toFixed(2)}</div>
-        <div style="font-size:16px;font-weight:800;margin-top:4px">Grand Total: ₹${(Number(model.totals.gross) || Number(order.total) || 0).toFixed(2)}</div>
+        <div style="font-size:14px;font-weight:800;margin-top:3px">Grand Total: ₹${(Number(model.totals.gross) || Number(order.total) || 0).toFixed(2)}</div>
       </div>
     </div>
   </div>`;
@@ -369,43 +369,45 @@ const PACK_STYLES = `
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; color: #111; background: #fff;
       font-family: Arial, Helvetica, sans-serif; }
-    /* Never use page-break-after — Chrome prints a blank trailing page.
+    /* Fixed 4×6 box. Sheet is absolute so tall content cannot create a blank page 2 in Chrome.
        Only break BEFORE the next .page when Label+Invoice has two sheets. */
-    .page { width: 4in; height: 6in; padding: 0.08in; overflow: hidden;
-      page-break-after: auto; break-after: auto;
+    .page { width: 4in; height: 6in; position: relative; overflow: hidden;
+      page-break-after: avoid; break-after: avoid;
       page-break-before: auto; break-before: auto;
-      page-break-inside: auto; break-inside: auto; }
+      page-break-inside: avoid; break-inside: avoid; }
     .page + .page { page-break-before: always; break-before: page; }
-    .sheet { width: 100%; height: 100%; border: 1.5px solid #111; overflow: hidden; }
-    .row { display: flex; border-bottom: 1.5px solid #111; }
+    .sheet { position: absolute; inset: 0.06in; border: 1.5px solid #111; overflow: hidden;
+      display: flex; flex-direction: column; }
+    .row { display: flex; border-bottom: 1.5px solid #111; flex-shrink: 0; }
     .row:last-child { border-bottom: 0; }
-    .cell { padding: 6px 8px; }
+    .row.items-row { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+    .cell { padding: 5px 7px; }
     .split { border-left: 1.5px solid #111; }
     .brand { flex: 0 0 38%; display: flex; align-items: center; justify-content: center; }
     .brand-wrap { text-align: center; max-width: 100%; }
-    .brand-logo { display: block; max-width: 1.35in; max-height: 0.7in; margin: 0 auto;
+    .brand-logo { display: block; max-width: 1.2in; max-height: 0.55in; margin: 0 auto;
       object-fit: contain; }
-    .brand-mark { font-family: Georgia, "Times New Roman", serif; font-size: 22px; font-style: italic;
+    .brand-mark { font-family: Georgia, "Times New Roman", serif; font-size: 18px; font-style: italic;
       font-weight: 700; letter-spacing: 0.02em; }
-    .brand-sub { font-family: Arial, Helvetica, sans-serif; font-size: 15px; font-weight: 800;
+    .brand-sub { font-family: Arial, Helvetica, sans-serif; font-size: 13px; font-weight: 800;
       font-style: normal; margin-top: 2px; letter-spacing: 0.04em; }
-    .ship { flex: 1; font-size: 11px; line-height: 1.3; }
-    .ship .k { font-weight: 700; margin-bottom: 3px; }
-    .track { flex-direction: column; align-items: stretch; text-align: center; padding: 6px 8px 4px; }
-    .track .who { font-size: 12px; font-weight: 700; margin-bottom: 3px; }
-    .barcode { display: inline-block; max-width: 100%; height: 42px; }
+    .ship { flex: 1; font-size: 10px; line-height: 1.25; }
+    .ship .k { font-weight: 700; margin-bottom: 2px; }
+    .track { flex-direction: column; align-items: stretch; text-align: center; padding: 4px 7px 3px; }
+    .track .who { font-size: 11px; font-weight: 700; margin-bottom: 2px; }
+    .barcode { display: inline-block; max-width: 100%; height: 36px; }
     .pay { flex: 0 0 34%; display: flex; align-items: center; justify-content: center;
-      font-size: 22px; font-weight: 900; letter-spacing: 0.02em; }
-    .meta { flex: 1; font-size: 10px; line-height: 1.35; }
+      font-size: 20px; font-weight: 900; letter-spacing: 0.02em; }
+    .meta { flex: 1; font-size: 9px; line-height: 1.3; }
     .meta b { font-weight: 700; }
-    .oid { text-align: center; font-size: 13px; font-weight: 800; padding: 5px 8px; }
-    table.items { width: 100%; border-collapse: collapse; font-size: 10px; }
-    table.items th, table.items td { border-top: 1px solid #111; padding: 4px 5px; vertical-align: top; }
-    table.items th { background: #f3f3f3; text-align: left; font-size: 9px; }
-    table.items .c { text-align: center; width: 26px; }
-    table.items .r { text-align: right; width: 48px; }
-    table.items .sku { font-size: 9px; color: #444; }
-    .ret { font-size: 10px; line-height: 1.3; }
+    .oid { text-align: center; font-size: 12px; font-weight: 800; padding: 4px 7px; }
+    table.items { width: 100%; border-collapse: collapse; font-size: 9px; }
+    table.items th, table.items td { border-top: 1px solid #111; padding: 3px 4px; vertical-align: top; }
+    table.items th { background: #f3f3f3; text-align: left; font-size: 8px; }
+    table.items .c { text-align: center; width: 24px; }
+    table.items .r { text-align: right; width: 44px; }
+    table.items .sku { font-size: 8px; color: #444; }
+    .ret { font-size: 9px; line-height: 1.25; }
     .ret b { font-weight: 700; }
     @media print {
       @page { size: 4in 6in; margin: 0; }
@@ -414,12 +416,20 @@ const PACK_STYLES = `
         margin: 0 !important; padding: 0 !important; overflow: hidden !important;
       }
       .page {
-        width: 3.95in !important; height: 5.85in !important; max-height: 5.85in !important;
-        margin: 0 !important; padding: 0.05in !important; overflow: hidden !important;
-        page-break-after: auto !important; break-after: auto !important;
-        page-break-inside: auto !important; break-inside: auto !important;
+        width: 4in !important; height: 6in !important; max-height: 6in !important;
+        margin: 0 !important; padding: 0 !important; overflow: hidden !important;
+        position: relative !important;
+        page-break-after: avoid !important; break-after: avoid !important;
+        page-break-inside: avoid !important; break-inside: avoid !important;
       }
       .page + .page { page-break-before: always !important; break-before: page !important; }
+      .page:last-child {
+        page-break-after: avoid !important; break-after: avoid !important;
+      }
+      .sheet {
+        position: absolute !important; inset: 0.06in !important;
+        overflow: hidden !important;
+      }
     }
 `;
 

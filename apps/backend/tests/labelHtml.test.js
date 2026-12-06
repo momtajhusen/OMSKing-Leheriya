@@ -96,10 +96,19 @@ test('Generate Label alone is one page — no trailing blank sheet', () => {
   const html = labelHtml(sample);
   assert.equal((html.match(/class="page"/g) || []).length, 1);
   assert.doesNotMatch(html, /page-break-after:\s*always/);
-  assert.match(html, /page-break-after:\s*auto/);
-  // Print box stays under paper size so Chrome Minimum margins cannot spill page 2.
-  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*max-height:\s*5\.85in/);
-  assert.match(html, /@media print[\s\S]*?height:\s*5\.85in/);
+  // Clip sheet inside a fixed 4×6 box so Chrome cannot paginate overflow onto a blank page 2.
+  assert.match(html, /@media print[\s\S]*?\.page:last-child\s*\{[^}]*page-break-after:\s*avoid/);
+  assert.match(html, /@media print[\s\S]*?\.sheet\s*\{[^}]*position:\s*absolute/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*height:\s*6in/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*overflow:\s*hidden/);
+});
+
+test('Label + Invoice keeps exactly two sheets and never breaks after the last one', () => {
+  const html = labelInvoiceHtml(sample);
+  assert.equal((html.match(/class="page"/g) || []).length, 2);
+  assert.match(html, /@media print[\s\S]*?\.page:last-child\s*\{[^}]*break-after:\s*avoid/);
+  assert.match(html, /@media print[\s\S]*?\.sheet\s*\{[^}]*position:\s*absolute/);
+  assert.doesNotMatch(html, /page-break-after:\s*always/);
 });
 
 test('company logo replaces brand text on packing slip and tax invoice page', () => {
