@@ -107,13 +107,17 @@ async function testConnection(req, res) {
   let current = row;
   try {
     if (channel === 'shopify') {
+      // Re-issue Admin token so newly granted Dev Dashboard scopes apply on this test.
+      const { patchCreds } = require('../services/channelConnection.service');
+      await patchCreds(row, { tokenExpiresAt: new Date(0).toISOString() });
       await shopifyCreds(tenantId);
       current = await getConnection(tenantId, channel);
     }
     result = await pingChannel(channel, credsOf(current));
     if (channel === 'shopify' && result?.ok) {
+      const ready = credsOf(current);
       try {
-        const hooks = await shopify.ensureShopifyWebhooks(credsOf(current));
+        const hooks = await shopify.ensureShopifyWebhooks(ready);
         const created = (hooks.created || []).length;
         result.message = created
           ? `${result.message} Registered ${created} Shopify order webhook${created === 1 ? '' : 's'} for instant OMS sync.`
@@ -121,6 +125,13 @@ async function testConnection(req, res) {
       } catch (hookErr) {
         result.message = `${result.message} Instant webhooks not registered: ${hookErr.message || 'unknown error'}. Orders still arrive on the pull schedule.`;
       }
+      try {
+        const scopeCheck = await shopify.checkFulfillmentScopes(ready);
+        if (!scopeCheck.ok) {
+          result.ok = false;
+          result.message = `Shopify API reachable, but tracking cannot be pushed. ${scopeCheck.hint}`;
+        }
+      } catch { /* scope probe is best-effort */ }
     }
   } catch (err) {
     result = { ok: false, message: err.message || 'Network error' };

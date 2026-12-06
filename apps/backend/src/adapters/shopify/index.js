@@ -604,6 +604,35 @@ async function listFulfillmentOrders(request, shop, orderId, headers) {
   return JSON.parse(listed.text || '{}').fulfillment_orders || [];
 }
 
+async function listAccessScopes(request, shop, headers) {
+  const res = await request('GET', `https://${shop}/admin/oauth/access_scopes.json`, { headers });
+  if (res.status < 200 || res.status >= 300) return [];
+  const rows = JSON.parse(res.text || '{}').access_scopes || [];
+  return rows.map((row) => String(row.handle || row || '').toLowerCase()).filter(Boolean);
+}
+
+/** Merchant-managed (manual) FOs need these; assigned_* alone returns an empty FO list and blocks tracking. */
+function hasMerchantManagedFulfillmentScopes(scopes = []) {
+  const set = new Set((scopes || []).map((s) => String(s || '').toLowerCase()));
+  return set.has('read_merchant_managed_fulfillment_orders')
+    && set.has('write_merchant_managed_fulfillment_orders');
+}
+
+const MERCHANT_FO_SCOPE_HINT = 'Add read_merchant_managed_fulfillment_orders and write_merchant_managed_fulfillment_orders on the Shopify app (Dev Dashboard → Configuration → Admin API scopes), save, then Settings → Channel Connections → Test connection so OMSKing gets a new token.';
+
+/** Returns { ok, scopes } for Test connection — false when label tracking cannot create a fulfillment. */
+async function checkFulfillmentScopes(creds, opts = {}) {
+  const ready = await ensureShopifyCreds(creds, { request: opts.tokenRequest, now: opts.now });
+  const { shop, token } = requireShop(ready);
+  const request = gatedRequest(ready, opts.request, httpCall, { allowSandbox: true });
+  const scopes = await listAccessScopes(request, shop, shopifyHeaders(token));
+  return {
+    ok: hasMerchantManagedFulfillmentScopes(scopes),
+    scopes,
+    hint: MERCHANT_FO_SCOPE_HINT,
+  };
+}
+
 function isLiveFulfillment(row) {
   const status = String(row?.status || '').toLowerCase();
   return status !== 'cancelled' && status !== 'error' && status !== 'failure';
@@ -702,6 +731,19 @@ async function fulfillOrder(creds, opts = {}) {
       return updateFulfillmentTracking(request, shop, live[0].id, trackingNumber, company, headers);
     }
     const statuses = fos.map((fo) => foStatus(fo)).filter(Boolean).join(', ') || 'none';
+    // Empty FO list on an unfulfilled order is almost always missing merchant_managed scopes
+    // (assigned_* alone is not enough for manual / merchant-managed locations).
+    if (!fos.length) {
+      const scopes = await listAccessScopes(request, shop, headers);
+      if (!hasMerchantManagedFulfillmentScopes(scopes)) {
+        const err = new Error(
+          `Shopify tracking was not sent: this app cannot read merchant fulfillment orders. ${MERCHANT_FO_SCOPE_HINT}`,
+        );
+        err.statusCode = 400;
+        err.terminal = true;
+        throw err;
+      }
+    }
     const err = new Error(
       `Shopify has no open fulfillment order (status: ${statuses}). Tracking was not sent — open the order in Shopify or sync it, then Generate Label again.`,
     );
@@ -1314,4 +1356,8 @@ module.exports = {
   shopifyWebhookAddress,
   ensureShopifyWebhooks,
   ORDER_WEBHOOK_TOPICS,
+  listAccessScopes,
+  hasMerchantManagedFulfillmentScopes,
+  checkFulfillmentScopes,
+  MERCHANT_FO_SCOPE_HINT,
 };

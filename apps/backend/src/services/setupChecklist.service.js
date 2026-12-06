@@ -365,6 +365,7 @@ function shopifyStep(row) {
     sources: [
       'Shop URL is the *.myshopify.com address from Shopify Admin. The public website address is not the API host.',
       'Client ID, API secret, and Webhook secret come from that shop’s app in the Shopify Dev Dashboard.',
+      'Admin API scopes must include read_merchant_managed_fulfillment_orders and write_merchant_managed_fulfillment_orders, or Generate Label cannot push tracking (FO list stays empty). assigned_* alone is not enough.',
       'COD payment method names are the gateway names Shopify shows on the order, such as Cash on Delivery.',
       'Location A and Location B on this form are not the live map. The next step pulls the real location ids.',
     ],

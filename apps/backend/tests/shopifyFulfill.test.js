@@ -68,6 +68,40 @@ test('fulfillOrder releases on_hold then creates fulfillment with tracking', asy
   assert.equal(create.body.fulfillment.tracking_info.number, 'AWB-1');
 });
 
+test('fulfillOrder explains missing merchant_managed scopes when FO list is empty', async () => {
+  const request = async (method, url) => {
+    if (url.includes('/access_scopes.json')) {
+      return {
+        status: 200,
+        text: JSON.stringify({
+          access_scopes: [
+            { handle: 'read_assigned_fulfillment_orders' },
+            { handle: 'write_assigned_fulfillment_orders' },
+            { handle: 'write_fulfillments' },
+            { handle: 'read_orders' },
+          ],
+        }),
+      };
+    }
+    if (url.includes('/fulfillment_orders.json')) {
+      return { status: 200, text: JSON.stringify({ fulfillment_orders: [] }) };
+    }
+    if (url.endsWith('/fulfillments.json') && method === 'GET') {
+      return { status: 200, text: JSON.stringify({ fulfillments: [] }) };
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  await assert.rejects(
+    () => shopify.fulfillOrder(shopCreds, {
+      orderId: '9001',
+      trackingNumber: 'AWB-1',
+      company: 'Blue Dart',
+      request,
+    }),
+    /merchant_managed_fulfillment_orders/,
+  );
+});
+
 test('fulfillOrder updates tracking when Shopify is already fulfilled (closed FO)', async () => {
   const calls = [];
   const request = async (method, url, opts = {}) => {
