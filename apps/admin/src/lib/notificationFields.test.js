@@ -20,3 +20,9 @@ test('saved notification secrets stay blank and say to leave the field blank', (
   assert.match(settings, /gmailAppPassword: ''/);
   assert.match(settings, /Leave blank to keep/);
 });
+
+test('WhatsApp channel setup is Interakt, not Meta Cloud API', () => {
+  assert.match(page, /Interakt secret key/);
+  assert.equal(page.includes('Phone number ID'), false);
+  assert.equal(page.includes('Meta WhatsApp Cloud API'), false);
+});

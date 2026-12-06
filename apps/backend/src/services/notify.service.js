@@ -123,7 +123,24 @@ function whatsappCreds(tenant) {
 
 function whatsappReady(tenant) {
   const creds = whatsappCreds(tenant);
-  return Boolean(creds.phoneNumberId && creds.token && creds.to);
+  return Boolean(creds.token && creds.to);
+}
+
+function interaktPhone(to) {
+  const digits = String(to || '').replace(/\D/g, '');
+  if (digits.length >= 12 && digits.startsWith('91')) {
+    return { countryCode: '+91', phoneNumber: digits.slice(-10) };
+  }
+  if (digits.length > 10) {
+    return { countryCode: `+${digits.slice(0, digits.length - 10)}`, phoneNumber: digits.slice(-10) };
+  }
+  return { countryCode: '+91', phoneNumber: digits };
+}
+
+function interaktAuth(token) {
+  const key = String(token || '').trim();
+  const basic = key.includes(':') ? Buffer.from(key).toString('base64') : key;
+  return `Basic ${basic}`;
 }
 
 function saveMailbox(tenant, body) {
@@ -216,29 +233,35 @@ async function defaultMail(payload) {
   return sendMail(payload);
 }
 
-async function defaultWhatsapp({ phoneNumberId, token, to, text }) {
+async function defaultWhatsapp({ token, to, text }) {
+  const { countryCode, phoneNumber } = interaktPhone(to);
+  const headers = {
+    Authorization: interaktAuth(token),
+    'Content-Type': 'application/json',
+  };
   let res;
   try {
-    res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`, {
+    await fetch('https://api.interakt.ai/v1/public/track/users/', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
+      body: JSON.stringify({ countryCode, phoneNumber }),
+    });
+    res = await fetch('https://api.interakt.ai/v1/public/message/', {
+      method: 'POST',
+      headers,
       body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to,
-        type: 'text',
-        text: { body: text },
+        countryCode,
+        phoneNumber,
+        type: 'Text',
+        data: { message: String(text || '') },
       }),
     });
   } catch {
     throw new Error('WhatsApp send failed');
   }
   const json = await res.json().catch(() => ({}));
-  const id = json.messages?.[0]?.id;
-  if (!res.ok || !id) throw new Error('WhatsApp send failed');
-  return String(id);
+  if (!res.ok || json.result === false || !json.id) throw new Error('WhatsApp send failed');
+  return String(json.id);
 }
 
 async function claimSend(tenantId, { eventKey, dedupeKey, channel, transport, text }) {
@@ -379,7 +402,7 @@ async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, dir
   if (!events[eventId]?.whatsapp) return { whatsapp: 'skipped', reason: 'off' };
   const creds = whatsappCreds(tenant);
   const dest = String(direct ? (to || '') : (to || creds.to)).replace(/\D/g, '');
-  if (!creds.phoneNumberId || !creds.token || !dest) return { whatsapp: 'skipped', reason: 'not_configured' };
+  if (!creds.token || !dest) return { whatsapp: 'skipped', reason: 'not_configured' };
   try {
     const sent = await claimSend(tenantId, {
       eventKey: eventId,

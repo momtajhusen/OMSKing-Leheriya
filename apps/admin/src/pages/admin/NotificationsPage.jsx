@@ -36,7 +36,6 @@ export default function NotificationsPage() {
   const [gmailUser, setGmailUser] = useState('');
   const [gmailAppPassword, setGmailAppPassword] = useState('');
   const [mailConfigured, setMailConfigured] = useState(false);
-  const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('');
   const [whatsappToken, setWhatsappToken] = useState('');
   const [whatsappTo, setWhatsappTo] = useState('');
   const [whatsappConfigured, setWhatsappConfigured] = useState(false);
@@ -55,7 +54,6 @@ export default function NotificationsPage() {
       setRecent(data.data?.recent || []);
       setGmailUser(data.data?.gmailUser || '');
       setMailConfigured(Boolean(data.data?.mailConfigured));
-      setWhatsappPhoneNumberId(data.data?.whatsappPhoneNumberId || '');
       setWhatsappTo(data.data?.whatsappTo || '');
       setWhatsappConfigured(Boolean(data.data?.whatsappConfigured));
       setLoaded(true);
@@ -89,7 +87,6 @@ export default function NotificationsPage() {
         ownerChatId: ownerChatId.trim(),
         gmailUser: gmailUser.trim(),
         gmailAppPassword: gmailAppPassword.trim(),
-        whatsappPhoneNumberId: whatsappPhoneNumberId.trim(),
         whatsappToken: whatsappToken.trim(),
         whatsappTo: whatsappTo.trim(),
         events: Object.fromEntries(notificationSettings.map((notif) => [notif.id, notif.localSettings])),
@@ -102,7 +99,6 @@ export default function NotificationsPage() {
       setGmailUser(data.data?.gmailUser || '');
       setMailConfigured(Boolean(data.data?.mailConfigured));
       setGmailAppPassword('');
-      setWhatsappPhoneNumberId(data.data?.whatsappPhoneNumberId || '');
       setWhatsappTo(data.data?.whatsappTo || '');
       setWhatsappConfigured(Boolean(data.data?.whatsappConfigured));
       setWhatsappToken('');
@@ -136,7 +132,7 @@ export default function NotificationsPage() {
   const channelLabels = {
     telegram: 'Telegram',
     email: 'Email',
-    whatsapp: 'WhatsApp',
+    whatsapp: 'Interakt',
     other: 'In app',
   };
 
@@ -157,10 +153,10 @@ export default function NotificationsPage() {
     },
     {
       id: 'whatsapp',
-      label: 'WhatsApp',
+      label: 'Interakt',
       icon: MessageCircle,
       ready: whatsappConfigured,
-      detail: whatsappTo || 'Add the number that receives alerts',
+      detail: whatsappTo ? `Alerts to ${whatsappTo}` : 'Add the Interakt secret key',
     },
   ];
 
@@ -220,7 +216,7 @@ export default function NotificationsPage() {
         open={setupOpen}
         onOpenChange={setSetupOpen}
         title="Channel setup"
-        description="These belong to this company. Email arrives at the Gmail below. WhatsApp arrives on the number below."
+        description="These belong to this company. Email arrives at the Gmail below. Interakt sends WhatsApp."
         className="max-w-3xl"
         footer={(
           <>
@@ -314,19 +310,9 @@ export default function NotificationsPage() {
             )}
             {setupTab === 'whatsapp' && (
               <>
-                <p className="text-sm text-muted-foreground">WhatsApp Cloud API sends switched-on events to the number below.</p>
+                <p className="text-sm text-muted-foreground">Interakt sends Vendor Order to the vendor’s phone. Other WhatsApp alerts go to the number below.</p>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="notify-wa-id">Phone number ID</label>
-                  <Input
-                    id="notify-wa-id"
-                    iconLeft={<Hash className="h-4 w-4" />}
-                    value={whatsappPhoneNumberId}
-                    onChange={(event) => setWhatsappPhoneNumberId(event.target.value)}
-                    placeholder="From Meta WhatsApp Cloud API"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="notify-wa-token">Access token</label>
+                  <label className="text-sm font-medium" htmlFor="notify-wa-token">Interakt secret key</label>
                   <Input
                     id="notify-wa-token"
                     type="password"
@@ -334,7 +320,7 @@ export default function NotificationsPage() {
                     iconLeft={<KeyRound className="h-4 w-4" />}
                     value={whatsappToken}
                     onChange={(event) => setWhatsappToken(event.target.value)}
-                    placeholder={whatsappConfigured ? 'Token saved. Leave blank to keep it.' : 'Permanent token'}
+                    placeholder={whatsappConfigured ? 'Secret saved. Leave blank to keep it.' : 'From Interakt Developer settings'}
                   />
                 </div>
                 <div className="space-y-2">
@@ -358,7 +344,7 @@ export default function NotificationsPage() {
         <CardHeader>
           <CardTitle>Event Notification Settings</CardTitle>
           <CardDescription>
-            A switch sends only that channel. Email uses the company Gmail. WhatsApp uses the number in channel setup. Telegram uses the company chat, except Vendor Order which uses the vendor group. In app keeps the alert on this page. Owner assignment alerts stay on.
+                A switch sends only that channel. Email uses the company Gmail. Interakt sends Vendor Order to the vendor phone; other WhatsApp alerts use the number in channel setup. Telegram uses the company chat, except Vendor Order which uses the vendor group. In app keeps the alert on this page. Owner assignment alerts stay on.
           </CardDescription>
         </CardHeader>
         <CardContent>

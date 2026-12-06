@@ -400,3 +400,55 @@ test('saved bot token, Gmail password and WhatsApp token are not returned and a 
   assert.equal(loadedBody.includes(GMAIL_PASS), false);
   assert.equal(loadedBody.includes(WA_TOKEN), false);
 });
+
+test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
+  const secret = 'aW50ZXJha3Qtc2VjcmV0';
+  const tenant = await Tenant.create({
+    name: 'Interakt shop',
+    slug: `interakt-${Date.now()}`,
+    kind: 'merchant',
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Raj Prints',
+    nameNorm: 'raj prints',
+    phone: '919111111111',
+  });
+  const saved = await saveNotificationSettings(tenant._id, {
+    whatsappToken: secret,
+    whatsappTo: COMPANY_WA,
+    events: {
+      'NOT-002': { telegram: false, email: false, whatsapp: true, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  assert.equal(saved.whatsappConfigured, true);
+  assert.equal(JSON.stringify(saved).includes(secret), false);
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-IK',
+    source: 'manual',
+    subOrders: [{ id: 'SHP-IK-1', index: 1, sku: 'K1', qty: 2, assignedVendor: 'Raj Prints' }],
+  });
+  const calls = [];
+  const original = global.fetch;
+  global.fetch = async (url, opts) => {
+    calls.push({ url: String(url), body: opts.body, auth: opts.headers.Authorization });
+    return { ok: true, status: 201, json: async () => ({ result: true, id: 'ik-1' }) };
+  };
+  try {
+    const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
+    assert.equal(note.whatsapp, 'skipped');
+  } finally {
+    global.fetch = original;
+  }
+  const message = calls.find((call) => call.url === 'https://api.interakt.ai/v1/public/message/');
+  assert.ok(message);
+  assert.equal(message.auth, `Basic ${secret}`);
+  const body = JSON.parse(message.body);
+  assert.equal(body.countryCode, '+91');
+  assert.equal(body.phoneNumber, '9111111111');
+  assert.equal(body.type, 'Text');
+  assert.match(body.data.message, /SHP-IK/);
+  assert.equal(calls.some((call) => String(call.body || '').includes(COMPANY_WA)), false);
+});
