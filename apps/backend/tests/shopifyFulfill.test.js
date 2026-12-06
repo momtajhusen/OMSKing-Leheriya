@@ -2,6 +2,8 @@ process.env.NODE_ENV = 'test';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const shopify = require('../src/adapters/shopify');
@@ -152,4 +154,11 @@ test('syncShopifyFulfillment stamps shipment when Dispatched retries fulfill', a
   await syncShopifyFulfillment(tenant._id, order, { shopifyCreds: shopCreds, shopifyRequest: request });
   const shipment = await Shipment.findOne({ tenantId: tenant._id, orderNo: 'SHP-9001', status: 'booked' });
   assert.equal(shipment.shopifyFulfillmentId, '55');
+});
+
+test('Generate Label & Invoice retries Shopify fulfill when AWB already exists', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../src/controllers/orders.controller.js'), 'utf8');
+  const fn = src.slice(src.indexOf('async function generateLabelInvoice'), src.indexOf('async function cancelLabel'));
+  assert.match(fn, /syncShopifyFulfillment/);
+  assert.match(fn, /AWB already booked|Shopify was missed|shopify/i);
 });

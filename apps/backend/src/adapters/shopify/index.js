@@ -1084,6 +1084,86 @@ async function withLineProductPhotos(mapped, creds, request, headers) {
   };
 }
 
+const ORDER_WEBHOOK_TOPICS = ['orders/create', 'orders/updated', 'orders/cancelled'];
+
+/** Public HTTPS URL Shopify POSTs to — must be the API host, not the admin SPA. */
+function shopifyWebhookAddress(opts = {}) {
+  const base = String(
+    opts.addressBase
+    || process.env.PUBLIC_API_BASE_URL
+    || process.env.SUPPORT_LIVE_API_URL
+    || 'https://omskingapi.codersalpha.com/api/v1',
+  ).trim().replace(/\/$/, '');
+  return `${base}/integrations/shopify/webhook`;
+}
+
+/**
+ * Register orders/create|updated|cancelled on the shop so OMSKing gets orders instantly
+ * (Shipway-style). Polling remains a backup. Missing write_webhooks scope surfaces as created=[].
+ */
+async function ensureShopifyWebhooks(creds, opts = {}) {
+  const ready = await ensureShopifyCreds(creds, { request: opts.tokenRequest, now: opts.now });
+  const shop = shopOf(ready);
+  const token = String(ready?.adminToken || '').trim();
+  const address = shopifyWebhookAddress(opts);
+  if (!shop || !token) {
+    const err = new Error('Shopify webhooks were not registered. Shop URL and Admin API token are missing.');
+    err.statusCode = 400;
+    err.terminal = true;
+    throw err;
+  }
+  if (!/^https:\/\//i.test(address) || /localhost|127\.0\.0\.1/i.test(address)) {
+    const err = new Error('Shopify webhooks need a public https API URL (not localhost). Set PUBLIC_API_BASE_URL.');
+    err.statusCode = 400;
+    err.terminal = true;
+    throw err;
+  }
+  const request = gatedRequest(ready, opts.request, httpCall, { allowSandbox: true });
+  const headers = {
+    'X-Shopify-Access-Token': token,
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  const listed = await request('GET', `https://${shop}/admin/api/2024-10/webhooks.json?limit=250`, { headers });
+  if (listed.status === 401 || listed.status === 403) {
+    const err = new Error('Shopify rejected the Admin API token while listing webhooks. Orders stay on the pull schedule until webhooks are allowed.');
+    err.statusCode = 400;
+    err.terminal = true;
+    throw err;
+  }
+  if (listed.status < 200 || listed.status >= 300) {
+    const err = new Error(`Shopify webhooks list returned ${listed.status}.`);
+    err.statusCode = listed.status === 429 ? 429 : 502;
+    throw err;
+  }
+  const existing = JSON.parse(listed.text || '{}').webhooks || [];
+  const have = new Set(
+    existing
+      .filter((row) => String(row.address || '').replace(/\/$/, '') === address.replace(/\/$/, ''))
+      .map((row) => String(row.topic || '').toLowerCase()),
+  );
+  const created = [];
+  const errors = [];
+  for (const topic of ORDER_WEBHOOK_TOPICS) {
+    if (have.has(topic)) continue;
+    const res = await request('POST', `https://${shop}/admin/api/2024-10/webhooks.json`, {
+      headers,
+      body: { webhook: { topic, address, format: 'json' } },
+    });
+    if (res.status >= 200 && res.status < 300) {
+      created.push(topic);
+      continue;
+    }
+    errors.push(`${topic}:${res.status}`);
+  }
+  return {
+    address,
+    created,
+    existing: ORDER_WEBHOOK_TOPICS.filter((topic) => have.has(topic)),
+    errors,
+  };
+}
+
 async function pullOrders(creds, opts = {}) {
   const ready = await ensureShopifyCreds(creds, { request: opts.tokenRequest, now: opts.now });
   const shop = shopOf(ready);
@@ -1231,4 +1311,7 @@ module.exports = {
   cancelFulfillment,
   cancelOrderFulfillments,
   updateOrderAddress,
+  shopifyWebhookAddress,
+  ensureShopifyWebhooks,
+  ORDER_WEBHOOK_TOPICS,
 };

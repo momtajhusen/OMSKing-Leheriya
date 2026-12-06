@@ -111,6 +111,17 @@ async function testConnection(req, res) {
       current = await getConnection(tenantId, channel);
     }
     result = await pingChannel(channel, credsOf(current));
+    if (channel === 'shopify' && result?.ok) {
+      try {
+        const hooks = await shopify.ensureShopifyWebhooks(credsOf(current));
+        const created = (hooks.created || []).length;
+        result.message = created
+          ? `${result.message} Registered ${created} Shopify order webhook${created === 1 ? '' : 's'} for instant OMS sync.`
+          : `${result.message} Shopify order webhooks already point at OMSKing.`;
+      } catch (hookErr) {
+        result.message = `${result.message} Instant webhooks not registered: ${hookErr.message || 'unknown error'}. Orders still arrive on the pull schedule.`;
+      }
+    }
   } catch (err) {
     result = { ok: false, message: err.message || 'Network error' };
   }

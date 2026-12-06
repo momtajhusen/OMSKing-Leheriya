@@ -219,6 +219,8 @@ function mapScanStatus(text) {
   const value = String(text || '').toLowerCase();
   if (!value) return '';
   if (value.includes('rto') || value.includes('return to origin')) return 'rto';
+  // Pre-pickup first: Delhivery often sets StatusType=UD while Instructions are still "Pickup scheduled".
+  if (/not picked|pickup scheduled|pending pickup|pickup request|manifest/.test(value)) return '';
   // Delhivery NDR: Status often stays "Pending" while StatusType=UD / Instructions explain the fail.
   if (
     /\bud\b/.test(value)
@@ -238,7 +240,6 @@ function mapScanStatus(text) {
   if (value.includes('out for delivery')) return 'out_for_delivery';
   if (value.includes('delivered')) return 'delivered';
   if (value.includes('transit')) return 'in_transit';
-  if (/not picked|pickup scheduled|pending pickup|pickup request|manifest/.test(value)) return '';
   if (/picked|pick done|pickup done/.test(value)) return 'picked_up';
   return '';
 }

@@ -287,6 +287,8 @@ async function pullLiveOrders(job) {
     const shopify = require('../adapters/shopify');
     const { ingestChannelOrders } = require('./channelOrder.service');
     const creds = await require('./shopifyAuth.service').shopifyCreds(job.tenantId);
+    // Best-effort: keep orders/create webhooks registered so OMS matches Shipway realtime.
+    try { await shopify.ensureShopifyWebhooks(creds); } catch { /* pull still runs */ }
     const orders = await shopify.pullOrders(creds, { from: job.payload?.from });
     const done = new Set((job.payload?.appliedExternalIds || []).map((id) => String(id)));
     const res = { fetched: orders.length, created: 0, updated: 0, unchanged: 0 };

@@ -6,6 +6,8 @@ const { enqueue, keysReady } = require('./jobQueue.service');
 
 // Myntra deliveries settle within ~10 days of order creation; older orders rarely change.
 const SCHEDULED_LOOKBACK_DAYS = 10;
+// Shopify has webhooks for realtime; scheduled pull is a short backup so we do not re-page 1000+ orders every cycle.
+const SHOPIFY_SCHEDULED_LOOKBACK_HOURS = 6;
 
 let timer = null;
 
@@ -48,13 +50,14 @@ async function shopifyPullCooling(tenantId, now = new Date()) {
 
 async function enqueueScheduledPulls(now = new Date()) {
   const rows = await ChannelConnection.find({ channel: { $in: ['shopify', 'amazon', 'myntra'] } }).setOptions({ skipTenantFilter: true });
-  const from = new Date(now.getTime() - SCHEDULED_LOOKBACK_DAYS * 864e5).toISOString();
+  const myntraFrom = new Date(now.getTime() - SCHEDULED_LOOKBACK_DAYS * 864e5).toISOString();
+  const shopifyFrom = new Date(now.getTime() - SHOPIFY_SCHEDULED_LOOKBACK_HOURS * 3600e3).toISOString();
   let queued = 0;
   for (const row of rows) {
     const creds = credsOf(row);
     if (!pullReady(row, creds)) continue;
     if (row.channel === 'shopify' && await shopifyPullCooling(row.tenantId, now)) continue;
-    const payload = { from };
+    const payload = { from: row.channel === 'shopify' ? shopifyFrom : myntraFrom };
     if (await enqueueIdle(row, 'orders_pull', payload)) queued += 1;
     if (await enqueueIdle(row, 'products_pull', payload)) queued += 1;
     if (await enqueueIdle(row, 'return_pull', payload)) queued += 1;

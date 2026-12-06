@@ -706,6 +706,14 @@ async function courierRates(tenantId, orderNo) {
   };
 }
 
+/** Delhivery sometimes stamps StatusType=UD + "Pickup scheduled" as ndr before any real pickup. */
+function falsePrePickupNdr(shipment) {
+  if (String(shipment?.deliveryStatus || '') !== 'ndr') return false;
+  const events = shipment.trackingEvents || [];
+  if (!events.length) return false;
+  return events.every((row) => /not picked|pickup scheduled|pending pickup|pickup request|manifest/i.test(String(row.detail || '')));
+}
+
 async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, deps = {} } = {}) {
   const order = await skip(Order.findOne({ tenantId, orderNo }));
   if (!order) throw new HttpError(404, 'Order not found');
@@ -713,7 +721,8 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
     tenantId, orderNo, status: 'booked', courier: { $in: ['delhivery', AMAZON_SHIPPING, BLUE_DART, SHREE_MARUTI] },
   }));
   if (!shipment) throw new HttpError(400, 'This order has no Delhivery, Amazon Shipping, Blue Dart, or Shree Maruti AWB to cancel.');
-  if (leftWarehouse(order) || MOVED_SCANS.includes(shipment.deliveryStatus)) {
+  const moved = leftWarehouse(order) || (MOVED_SCANS.includes(shipment.deliveryStatus) && !falsePrePickupNdr(shipment));
+  if (moved) {
     throw new HttpError(400, 'The courier already picked this parcel up, so the label cannot be cancelled. Mark it RTO instead.');
   }
   if (!shipment.courierCancelledAt) {

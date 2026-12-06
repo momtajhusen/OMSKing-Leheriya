@@ -108,6 +108,46 @@ test('Delhivery scans before pickup (Manifested, Not Picked, Pickup Scheduled) a
   assert.equal(mapScanStatus('In Transit'), 'in_transit');
 });
 
+test('Delhivery StatusType UD with Pickup scheduled is still pre-pickup, not NDR', () => {
+  // Live packages often ship StatusType=UD before pickup; Instructions stay "Pickup scheduled".
+  assert.equal(mapScanStatus('UD Pickup scheduled'), '');
+  assert.equal(mapScanStatus('Pending UD Pickup Scheduled'), '');
+  assert.equal(mapScanStatus('UD Manifested'), '');
+  assert.equal(mapScanStatus('UD Consignee not available'), 'ndr');
+});
+
+test('a false NDR from Pickup scheduled does not block Cancel Label', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-NDR-FALSE', {
+    status: 'Dispatched',
+    awb: 'AWB-NDR-FALSE',
+    courier: 'Delhivery',
+    labelGeneratedAt: new Date(),
+  });
+  await Shipment.create({
+    tenantId: tenant._id,
+    orderNo: 'S-NDR-FALSE',
+    channel: 'shopify',
+    courier: 'delhivery',
+    awb: 'AWB-NDR-FALSE',
+    status: 'booked',
+    deliveryStatus: 'ndr',
+    trackingEvents: [{
+      status: 'ndr',
+      detail: 'Pickup scheduled',
+      attempt: 0,
+      eventKey: 'AWB-NDR-FALSE:ndr:current',
+      at: new Date(),
+    }],
+    bookedAt: new Date(),
+  });
+  const delhivery = delhiveryMock();
+  const shopify = shopifyMock();
+  await cancelShopifyLabel(tenant._id, 'S-NDR-FALSE', { deps: deps(delhivery, shopify) });
+  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).status, 'New');
+  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).awb, '');
+});
+
 test('two label clicks at once book one AWB', async () => {
   const tenant = await seller();
   await shopifyOrder(tenant._id, 'S-1');

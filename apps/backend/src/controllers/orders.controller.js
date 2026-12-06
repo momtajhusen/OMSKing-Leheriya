@@ -571,11 +571,14 @@ async function generateLabelInvoice(req, res) {
     throw new HttpError(400, `${order.channel} labels/invoices come from the marketplace. Use their documents.`);
   }
   const subOrderId = req.body?.subOrderId || req.query.subOrderId;
-  const { bookShopify, bookOtherCourier } = require('../services/ship.service');
+  const { bookShopify, bookOtherCourier, syncShopifyFulfillment } = require('../services/ship.service');
   if (!String(order.awb || '').trim()) {
     const courier = String(req.body?.courier || 'delhivery');
     if (courier === 'delhivery') await bookShopify(tenantId, order.orderNo);
     else await bookOtherCourier(tenantId, order.orderNo, { courier, awb: req.body?.awb });
+  } else if (String(order.channel || '').toLowerCase() === 'shopify') {
+    // AWB already booked (Momtaj / Label+Invoice reprint) — still push tracking if Shopify was missed.
+    await syncShopifyFulfillment(tenantId, order);
   }
   const fresh = await findMaster(tenantId, order.orderNo);
   if (!fresh.invoiceGeneratedAt) {
