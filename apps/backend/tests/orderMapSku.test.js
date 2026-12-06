@@ -155,3 +155,52 @@ test('the order map-SKU route needs order edit and catalog edit permission', () 
   const routes = fs.readFileSync(path.join(__dirname, '../src/routes/v1/orders.routes.js'), 'utf8');
   assert.match(routes, /router\.post\('\/:orderId\/map-sku', \.\.\.edit, requirePermission\('catalog\.edit'\), asyncHandler\(orders\.mapItemSku\)\)/);
 });
+
+test('createMaster makes a new Master SKU from the order line when none exists yet', async () => {
+  const tenant = await Tenant.create({ name: 'Create map', slug: `cmap-${Date.now()}`, kind: 'merchant' });
+  await unmappedOrder(tenant, 'SHP-CREATE-1', 'VAR-44496839588061');
+  // Shopify-style line: channel SKU is a variant id, not a master code.
+  const order = await Order.findOneAndUpdate(
+    { tenantId: tenant._id, orderNo: 'SHP-CREATE-1' },
+    {
+      $set: {
+        channel: 'Shopify',
+        'items.0.name': 'Pure Kota Cotton Shibori Bandej Work Suit Material',
+        'items.0.price': 3499,
+        'subOrders.0.title': 'Pure Kota Cotton Shibori Bandej Work Suit Material',
+        'subOrders.0.price': 3499,
+      },
+    },
+    { new: true },
+  );
+  assert.equal(order.items[0].masterSkuId, null);
+
+  await assert.rejects(
+    () => call(tenant, orders.mapItemSku, {
+      params: { orderId: 'SHP-CREATE-1' },
+      body: { sku: 'VAR-44496839588061', masterSkuCode: 'LEH-KDS-NEW' },
+    }),
+    /Master SKU not found/,
+  );
+
+  const out = await call(tenant, orders.mapItemSku, {
+    params: { orderId: 'SHP-CREATE-1' },
+    body: { sku: 'VAR-44496839588061', masterSkuCode: 'LEH-KDS-NEW', createMaster: true },
+  });
+  assert.equal(out.data.mappingFailed, false);
+  assert.notEqual(out.data.status, 'Unfulfillable');
+  assert.equal(out.data.items[0].mappingFailed, false);
+
+  const master = await MasterSku.findOne({ tenantId: tenant._id, code: 'LEH-KDS-NEW' });
+  assert.ok(master);
+  assert.match(master.name, /Kota Cotton|Bandej|Suit Material/i);
+  const saved = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-CREATE-1' });
+  assert.equal(String(saved.items[0].masterSkuId), String(master._id));
+  const listing = await SkuMapping.findOne({
+    tenantId: tenant._id,
+    channel: 'shopify',
+    channelSkuCodeNorm: 'VAR-44496839588061',
+  });
+  assert.equal(String(listing.masterSkuId), String(master._id));
+  assert.equal(listing.syncStatus, 'synced');
+});

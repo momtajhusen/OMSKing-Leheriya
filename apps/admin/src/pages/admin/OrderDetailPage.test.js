@@ -108,10 +108,18 @@ test('an unmapped order line can be mapped to a Master SKU right inside the orde
   assert.match(items, /item\.mappingFailed/, 'the items table knows which line is unmapped');
   assert.match(items, /can\(PERMISSIONS\.CATALOG_EDIT\)/, 'only catalog editors see the map option');
   assert.match(items, />\s*Map SKU\s*</);
-  assert.match(page, /mapItemSku\(order\.id, \{ sku: mapItem\.sku, masterSkuCode: mapCode \}\)/);
+  assert.match(page, /mapItemSku\(order\.id, \{\s*sku: mapItem\.sku,\s*masterSkuCode: mapCode,\s*createMaster,/);
   assert.match(page, /\/master-skus/, 'Master SKU suggestions come from the catalog');
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
   assert.match(store, /\/map-sku`/);
+});
+
+test('Map SKU modal can create a new Master SKU when the catalog has none yet', () => {
+  assert.match(page, /Create & map/);
+  assert.match(page, /createMaster:\s*true/);
+  assert.match(page, /createMaster/);
+  const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
+  assert.match(store, /createMaster/);
 });
 
 test('vendors are assigned only in Fulfilment & vendor tracking, not again on top in Order items', () => {

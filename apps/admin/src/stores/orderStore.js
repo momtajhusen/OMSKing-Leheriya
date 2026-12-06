@@ -300,11 +300,15 @@ const useOrderStore = create((set, get) => ({
     }
   },
 
-  mapItemSku: async (id, { sku, masterSkuCode }) => {
+  mapItemSku: async (id, { sku, masterSkuCode, createMaster = false }) => {
     const orderId = get().orderId(id);
     if (!orderId) return { error: 'Order not found' };
     try {
-      const { data } = await api.post(`/orders/${encodeURIComponent(orderId)}/map-sku`, { sku, masterSkuCode });
+      const { data } = await api.post(`/orders/${encodeURIComponent(orderId)}/map-sku`, {
+        sku,
+        masterSkuCode,
+        createMaster: Boolean(createMaster),
+      });
       return { ...get().putOrder(data.data), message: data.message };
     } catch (err) {
       return { error: apiError(err, 'Could not map the SKU') };

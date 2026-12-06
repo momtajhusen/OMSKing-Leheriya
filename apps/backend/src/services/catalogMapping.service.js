@@ -410,14 +410,13 @@ async function attachMappingToCode(tenantId, userId, mapping, masterCode) {
   return { master, mapping };
 }
 
-async function mapOrderItem(tenantId, userId, order, sku, masterCode) {
+async function mapOrderItem(tenantId, userId, order, sku, masterCode, options = {}) {
+  const createMaster = options.createMaster === true;
   const code = String(masterCode || '').trim();
-  if (!code) throw new HttpError(400, 'Master SKU code is required');
+  if (!createMaster && !code) throw new HttpError(400, 'Master SKU code is required');
   const want = normalizeSkuCode(sku);
   const item = want && (order.items || []).find((row) => normalizeSkuCode(row.sku) === want);
   if (!item) throw new HttpError(404, `${sku || 'That SKU'} is not on this order`);
-  const master = await MasterSku.findOne({ tenantId, code: normalizeSkuCode(code) }).setOptions({ skipTenantFilter: true });
-  if (!master) throw new HttpError(404, 'Master SKU not found');
   const channel = normalizeChannel(order.channel);
   let mapping = await SkuMapping.findOne({ tenantId, channel, channelSkuCodeNorm: want }).setOptions({ skipTenantFilter: true });
   if (!mapping) {
@@ -426,10 +425,27 @@ async function mapOrderItem(tenantId, userId, order, sku, masterCode) {
       channelSkuCode: item.sku,
       title: item.name,
       imageUrl: item.imageUrl,
+      channelSellingPrice: item.price,
     });
     mapping = out.mapping;
   }
-  return attachMappingToCode(tenantId, userId, mapping, master.code);
+  if (mapping.masterSkuId) {
+    const linked = await MasterSku.findById(mapping.masterSkuId).setOptions({ skipTenantFilter: true });
+    if (linked) return { master: linked, mapping };
+  }
+  const existing = code
+    ? await MasterSku.findOne({ tenantId, code: normalizeSkuCode(code) }).setOptions({ skipTenantFilter: true })
+    : null;
+  if (existing) return attachMappingToCode(tenantId, userId, mapping, existing.code);
+  if (!createMaster) throw new HttpError(404, 'Master SKU not found');
+  return createMasterForListing(tenantId, userId, mapping, {
+    code: code || null,
+    variantName: item.name || item.title || mapping.title || item.sku,
+    sellingPrice: Number(item.price) || 0,
+    mrp: Number(item.price) || 0,
+    barcode: item.barcode || item.sku || '',
+    hsnCode: item.hsn || item.hsnCode || '',
+  });
 }
 
 function splitCsvLine(line) {

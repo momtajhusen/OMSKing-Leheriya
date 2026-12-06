@@ -1155,7 +1155,9 @@ async function mapItemSku(req, res) {
   if (!order) throw new HttpError(404, 'Order not found');
   const { mapOrderItem } = require('../services/catalogMapping.service');
   const sku = String(req.body.sku || '').trim();
-  const { master } = await mapOrderItem(tenantId, req.user?.id, order, sku, req.body.masterSkuCode);
+  const { master } = await mapOrderItem(tenantId, req.user?.id, order, sku, req.body.masterSkuCode, {
+    createMaster: req.body.createMaster === true,
+  });
   await recordFromReq(req, {
     tenantId,
     action: 'order.sku_mapped',

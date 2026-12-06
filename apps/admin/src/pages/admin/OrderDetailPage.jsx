@@ -397,15 +397,19 @@ export default function OrderDetailPage() {
     setMasterHits([]);
   };
 
-  const saveMap = async () => {
-    setBusy('map');
-    const next = await mapItemSku(order.id, { sku: mapItem.sku, masterSkuCode: mapCode });
+  const saveMap = async ({ createMaster = false } = {}) => {
+    setBusy(createMaster ? 'map-create' : 'map');
+    const next = await mapItemSku(order.id, {
+      sku: mapItem.sku,
+      masterSkuCode: mapCode,
+      createMaster,
+    });
     setBusy('');
     if (next?.error) {
       toast.error(next.error);
       return;
     }
-    toast.success(next.message || 'SKU mapped');
+    toast.success(next.message || (createMaster ? 'Master SKU created and mapped' : 'SKU mapped'));
     setMapItem(null);
   };
 
@@ -1358,12 +1362,19 @@ export default function OrderDetailPage() {
         open={Boolean(mapItem)}
         onOpenChange={(open) => { if (!open) setMapItem(null); }}
         title={`Map ${mapItem?.sku || 'SKU'}`}
-        description="Link this channel SKU to a Master SKU. Every open order with this SKU is updated, so it can be packed or sent to a vendor."
+        description="Link this channel SKU to a Master SKU, or create a new one here if Shopify never made it. Every open order with this SKU is updated."
         footer={
           <>
             <Button variant="outline" onClick={() => setMapItem(null)}>Cancel</Button>
-            <Button disabled={busy === 'map' || !mapCode.trim()} onClick={saveMap}>
-              Map SKU
+            <Button
+              variant="outline"
+              disabled={busy === 'map' || busy === 'map-create'}
+              onClick={() => saveMap({ createMaster: true })}
+            >
+              {busy === 'map-create' ? 'Creating…' : 'Create & map'}
+            </Button>
+            <Button disabled={busy === 'map' || busy === 'map-create' || !mapCode.trim()} onClick={() => saveMap()}>
+              {busy === 'map' ? 'Mapping…' : 'Map SKU'}
             </Button>
           </>
         }
@@ -1375,7 +1386,7 @@ export default function OrderDetailPage() {
             list="map-master-sku-list"
             value={mapCode}
             onChange={(e) => setMapCode(e.target.value)}
-            placeholder="Search by Master SKU code or name"
+            placeholder="Existing code, or a new code for Create & map"
             autoFocus
           />
           <datalist id="map-master-sku-list">
@@ -1384,6 +1395,9 @@ export default function OrderDetailPage() {
             ))}
           </datalist>
           {mapItem?.name && <div className="text-xs text-muted-foreground">Order line: {mapItem.name}</div>}
+          <p className="text-xs text-muted-foreground">
+            No Master SKU yet? Type a new code (or leave blank) and press Create & map — OMS makes the Master SKU from this line.
+          </p>
         </div>
       </Modal>
 
