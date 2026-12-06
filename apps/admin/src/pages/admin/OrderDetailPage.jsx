@@ -114,7 +114,6 @@ export default function OrderDetailPage() {
   const mapItemSku = useOrderStore((s) => s.mapItemSku);
   const [mapItem, setMapItem] = useState(null);
   const [mapCode, setMapCode] = useState('');
-  const [masterHits, setMasterHits] = useState([]);
 
   const fetchOrder = useOrderStore((s) => s.fetchOrder);
   const [detailReady, setDetailReady] = useState(false);
@@ -123,23 +122,6 @@ export default function OrderDetailPage() {
     hydrateFromApi();
     loadVendors();
   }, [hydrateFromApi, loadVendors]);
-
-  useEffect(() => {
-    if (!mapItem) return undefined;
-    let live = true;
-    const timer = setTimeout(async () => {
-      try {
-        const { data } = await api.get('/master-skus', { params: { q: mapCode.trim(), page: 1, limit: 20 } });
-        if (live) setMasterHits(data.data || []);
-      } catch {
-        if (live) setMasterHits([]);
-      }
-    }, 250);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [mapItem, mapCode]);
 
   // Always load the full order (barcode + package) before paint — list rows look like dummy data.
   useEffect(() => {
@@ -394,7 +376,6 @@ export default function OrderDetailPage() {
   const openMap = (item) => {
     setMapItem(item);
     setMapCode('');
-    setMasterHits([]);
   };
 
   const saveMap = async ({ createMaster = false } = {}) => {
@@ -1383,17 +1364,12 @@ export default function OrderDetailPage() {
           <label className="text-sm font-medium" htmlFor="map-master-sku">Master SKU</label>
           <Input
             id="map-master-sku"
-            list="map-master-sku-list"
             value={mapCode}
             onChange={(e) => setMapCode(e.target.value)}
             placeholder="Existing code, or a new code for New Master SKU"
+            autoComplete="off"
             autoFocus
           />
-          <datalist id="map-master-sku-list">
-            {masterHits.map((sku) => (
-              <option key={sku.id} value={sku.code}>{sku.name}</option>
-            ))}
-          </datalist>
           {mapItem?.name && <div className="text-xs text-muted-foreground">Order line: {mapItem.name}</div>}
           <p className="text-xs text-muted-foreground">
             Catalog mein Master SKU nahi hai? Naya code likho (ya blank chhodo) aur <strong>New Master SKU</strong> dabao — OMS is line se Master SKU bana ke map kar dega.

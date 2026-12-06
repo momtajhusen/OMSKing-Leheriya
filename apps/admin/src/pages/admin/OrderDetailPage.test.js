@@ -109,7 +109,8 @@ test('an unmapped order line can be mapped to a Master SKU right inside the orde
   assert.match(items, /can\(PERMISSIONS\.CATALOG_EDIT\)/, 'only catalog editors see the map option');
   assert.match(items, />\s*Map SKU\s*</);
   assert.match(page, /mapItemSku\(order\.id, \{\s*sku: mapItem\.sku,\s*masterSkuCode: mapCode,\s*createMaster,/);
-  assert.match(page, /\/master-skus/, 'Master SKU suggestions come from the catalog');
+  assert.equal(page.includes('/master-skus'), false, 'Map modal does not open a Master SKU search list');
+  assert.equal(page.includes('map-master-sku-list'), false, 'no datalist dropdown of catalog SKUs');
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
   assert.match(store, /\/map-sku`/);
 });
