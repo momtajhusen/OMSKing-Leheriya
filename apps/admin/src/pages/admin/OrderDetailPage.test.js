@@ -289,6 +289,16 @@ test('an Amazon order shows an Easy Ship label button with a short note instead 
   assert.match(page, /to="\/shipping"/);
 });
 
+test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {
+  assert.match(page, /Ready to hand over/);
+  assert.match(page, /Schedule Pickup/);
+  assert.match(page, /api\.post\('\/orders\/handover'/);
+  assert.match(page, /handover-manifests\/\$\{encodeURIComponent\(/);
+  assert.match(page, /Courier pickup is not booked by the label alone/);
+  assert.match(page, /runHandOver|sendToReady|handOverParcel/);
+  assert.match(page, /schedulePickup|runSchedulePickup/);
+});
+
 test('Generate Label asks which courier first: Delhivery by default, any enabled courier with its AWB', () => {
   assert.match(page, /api\.get\(`\/orders\/\$\{encodeURIComponent\(order\.id\)\}\/courier-rates`\)/);
   assert.match(page, /courierOptionText\(courier\)/);

@@ -21,7 +21,8 @@ import { FileText, Printer, ArrowLeft, Store, RotateCcw, CheckCircle, Pencil, Re
 import { isChannelManaged, packetIdOf, openMyntraDocument, openAmazonLabel } from '../../lib/channelOrders';
 import { isMyntraHyperlocal } from '../../lib/myntraHyperlocal';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
-import { amazonLabelStep, courierChoice, courierOptionText, labelRequest, pickupSlotText, rateNote } from '../../lib/shippingStatus';
+import { amazonLabelStep, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote } from '../../lib/shippingStatus';
+import { openPrintHtml } from '../../lib/orderPrint';
 import { shortOrderId, shortSubOrderId } from '../../lib/orderIds';
 import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../../lib/vendorLines';
 import { barcodeBars, printBarcodeLabel } from '../../lib/barcodeLabel';
@@ -296,8 +297,46 @@ export default function OrderDetailPage() {
       return;
     }
     toast.success(labelWithInvoice
-      ? `Label + Invoice (4×6) opened. ${next.id} is ${next.status}.`
-      : `${picked.name} label done. ${next.id} is ${next.status}.`);
+      ? `Label + Invoice (4×6) opened. ${next.id} is ${next.status}. Next: Ready to hand over → Schedule Pickup.`
+      : `${picked.name} label done. ${next.id} is ${next.status}. Next: Ready to hand over → Schedule Pickup so courier comes.`);
+  };
+
+  const handOverParcel = async () => {
+    setBusy('handover');
+    try {
+      const { data } = await api.post('/orders/handover', { orderIds: [order.id] });
+      const result = data.data || {};
+      await fetchOrder(order.id);
+      const names = (result.manifests || []).map((row) => row.manifestNo).join(', ');
+      toast.success(
+        names
+          ? `Ready to hand over (${names}). Schedule Pickup next — label alone does not call the courier.`
+          : 'Ready to hand over. Schedule Pickup next — label alone does not call the courier.',
+      );
+    } catch (err) {
+      toast.error(apiError(err, 'Could not move to Ready to hand over'));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const schedulePickup = async () => {
+    if (!order.manifestNo) {
+      toast.error('Ready to hand over first, then Schedule Pickup');
+      return;
+    }
+    setBusy('pickup');
+    try {
+      const { data } = await api.post(`/orders/handover-manifests/${encodeURIComponent(order.manifestNo)}/pickup`);
+      const manifest = data.data;
+      await fetchOrder(order.id);
+      if (manifest) openPrintHtml(manifestPrintHtml(manifest), `${manifest.manifestNo || 'manifest'}.html`);
+      toast.success(data.message || `Pickup ${manifest?.pickupId || ''} sent to ${manifest?.courier || order.courier}. Courier is notified.`);
+    } catch (err) {
+      toast.error(apiError(err, 'Could not schedule pickup — courier was not notified'));
+    } finally {
+      setBusy('');
+    }
   };
 
   const printAmazonLabel = async () => {
@@ -620,6 +659,28 @@ export default function OrderDetailPage() {
               {busy === 'label-invoice' ? 'Opening…' : 'Generate Label & Invoice'}
             </Button>
           )}
+          {can(PERMISSIONS.SHIPPING_GENERATE) && !channelManaged && !amazonOrder && order.awb && !order.handoverAt && (
+            <Button
+              type="button"
+              className="gap-2 shadow-sm"
+              disabled={busy === 'handover'}
+              onClick={handOverParcel}
+              title="Courier pickup is not booked by the label alone — hand over then Schedule Pickup"
+            >
+              {busy === 'handover' ? 'Saving…' : 'Ready to hand over'}
+            </Button>
+          )}
+          {can(PERMISSIONS.SHIPPING_GENERATE) && !channelManaged && !amazonOrder && order.manifestNo && !order.manifestPickupId && (
+            <Button
+              type="button"
+              className="gap-2 shadow-sm"
+              disabled={busy === 'pickup'}
+              onClick={schedulePickup}
+              title="Sends the FM pickup request so the courier comes to WH-001"
+            >
+              {busy === 'pickup' ? 'Scheduling…' : 'Schedule Pickup'}
+            </Button>
+          )}
           {can(PERMISSIONS.SHIPPING_GENERATE) && amazonStep === 'make' && (
             <Button
               type="button"
@@ -938,6 +999,27 @@ export default function OrderDetailPage() {
               <>
                 <span className="text-muted-foreground">Invoice</span>
                 <span className="font-mono text-xs font-medium text-foreground">{order.invoiceNo}</span>
+              </>
+            ) : null}
+            {order.manifestNo ? (
+              <>
+                <span className="text-muted-foreground">Manifest</span>
+                <span className="font-mono text-xs font-medium text-foreground">{order.manifestNo}</span>
+              </>
+            ) : null}
+            {order.awb && !order.manifestPickupId ? (
+              <>
+                <span className="text-muted-foreground">Pickup</span>
+                <span className="text-xs text-amber-700 dark:text-amber-400">
+                  Courier pickup is not booked by the label alone
+                  {order.manifestNo ? ' — use Schedule Pickup' : ' — Ready to hand over, then Schedule Pickup'}
+                </span>
+              </>
+            ) : null}
+            {order.manifestPickupId ? (
+              <>
+                <span className="text-muted-foreground">Pickup</span>
+                <span className="font-mono text-xs font-medium text-foreground">{order.manifestPickupId}</span>
               </>
             ) : null}
           </CardContent>
