@@ -427,8 +427,15 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   const order = await Order.create({
     tenantId: tenant._id,
     orderNo: 'SHP-IK',
+    channelOrderNo: '70905-LEH',
+    channel: 'Shopify',
     source: 'manual',
-    subOrders: [{ id: 'SHP-IK-1', index: 1, sku: 'K1', qty: 2, assignedVendor: 'Raj Prints' }],
+    createdAt: new Date('2026-12-05T10:00:00+05:30'),
+    items: [{ name: 'Dupatta', sku: 'K1', qty: 1, imageUrl: 'https://cdn.shopify.com/s/files/dupatta.jpg' }],
+    subOrders: [{
+      id: 'SHP-IK-1', index: 1, sku: 'K1', qty: 1, assignedVendor: 'Raj Prints',
+      imageUrl: 'https://cdn.shopify.com/s/files/dupatta.jpg',
+    }],
   });
   const calls = [];
   const original = global.fetch;
@@ -448,7 +455,9 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   const body = JSON.parse(message.body);
   assert.equal(body.countryCode, '+91');
   assert.equal(body.phoneNumber, '9111111111');
-  assert.equal(body.type, 'Text');
-  assert.match(body.data.message, /SHP-IK/);
+  assert.equal(body.type, 'Image', 'product photo goes as Interakt Image like the vendor WhatsApp group');
+  assert.equal(body.mediaUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
+  assert.match(body.data.message, /🛒 Order ID: #70905-1/);
+  assert.match(body.data.message, /📅 Order Date: 05-12-2026/);
   assert.equal(calls.some((call) => String(call.body || '').includes(COMPANY_WA)), false);
 });

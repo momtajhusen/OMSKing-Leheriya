@@ -53,6 +53,47 @@ function assignText(order, sub) {
   ].join('\n');
 }
 
+/** Channel order + sub index, e.g. #70905-1 — matches the vendor WhatsApp/Interakt format. */
+function vendorOrderLabel(order, sub) {
+  const channel = String(order?.channelOrderNo || '').replace(/^#/, '').trim();
+  const raw = channel || String(order?.orderNo || order?.id || '').trim() || 'ORDER';
+  const base = raw.replace(/-LEH$/i, '');
+  const index = Number(sub?.index);
+  if (Number.isInteger(index) && index > 0) return `#${base}-${index}`;
+  const subId = String(sub?.id || '').trim();
+  if (subId && subId !== String(order?.orderNo || '')) return `#${subId}`;
+  return `#${base}`;
+}
+
+function vendorOrderDate(order, now = new Date()) {
+  const raw = order?.orderDate || order?.createdAt || now;
+  const date = raw instanceof Date ? raw : new Date(raw);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date).replace(/\//g, '-');
+}
+
+/** Caption shown under the product photo on Interakt WhatsApp. */
+function vendorWhatsappCaption(order, sub) {
+  return [
+    `🛒 Order ID: ${vendorOrderLabel(order, sub)}`,
+    `📅 Order Date: ${vendorOrderDate(order)}`,
+  ].join('\n');
+}
+
+function vendorOrderImage(order, sub) {
+  const own = String(sub?.imageUrl || sub?.image || '').trim();
+  if (/^https?:\/\//i.test(own)) return own;
+  const item = (order?.items || []).find((row) => row.sku && row.sku === sub?.sku)
+    || (order?.items || [])[0];
+  const fromItem = String(item?.imageUrl || item?.image || '').trim();
+  return /^https?:\/\//i.test(fromItem) ? fromItem : '';
+}
+
 function dedupeAssign(order, sub) {
   const vendor = String(sub.assignedVendor || '').trim().toLowerCase();
   return `vendor.assigned:${order.orderNo}:${sub.id}:${vendor}`;
@@ -233,12 +274,29 @@ async function defaultMail(payload) {
   return sendMail(payload);
 }
 
-async function defaultWhatsapp({ token, to, text }) {
+async function defaultWhatsapp({ token, to, text, imageUrl }) {
   const { countryCode, phoneNumber } = interaktPhone(to);
   const headers = {
     Authorization: interaktAuth(token),
     'Content-Type': 'application/json',
   };
+  const caption = String(text || '');
+  const mediaUrl = String(imageUrl || '').trim();
+  const payload = /^https?:\/\//i.test(mediaUrl)
+    ? {
+      countryCode,
+      phoneNumber,
+      type: 'Image',
+      mediaUrl,
+      message: caption,
+      data: { message: caption },
+    }
+    : {
+      countryCode,
+      phoneNumber,
+      type: 'Text',
+      data: { message: caption },
+    };
   let res;
   try {
     await fetch('https://api.interakt.ai/v1/public/track/users/', {
@@ -249,12 +307,7 @@ async function defaultWhatsapp({ token, to, text }) {
     res = await fetch('https://api.interakt.ai/v1/public/message/', {
       method: 'POST',
       headers,
-      body: JSON.stringify({
-        countryCode,
-        phoneNumber,
-        type: 'Text',
-        data: { message: String(text || '') },
-      }),
+      body: JSON.stringify(payload),
     });
   } catch {
     throw new Error('WhatsApp send failed');
@@ -308,7 +361,8 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
   const chatId = chatIdOf(vendor?.telegramGroup);
   const detail = assignText(order, sub);
   const text = companyText(`Vendor order ${order.orderNo}`, detail);
-  const whatsappText = companyText(`Vendor order ${order.orderNo}`, detail, { whatsapp: true });
+  const whatsappText = vendorWhatsappCaption(order, sub);
+  const whatsappImage = vendorOrderImage(order, sub);
   const dedupeKey = dedupeAssign(order, sub);
   let telegram = 'skipped';
   let reason = '';
@@ -354,7 +408,9 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
     await notifyEventWhatsapp(tenantId, 'NOT-002', {
       dedupeKey: `${dedupeKey}:vendor-wa`,
       text: whatsappText,
+      imageUrl: whatsappImage,
       to: phone,
+      direct: true,
     }, deps);
   }
   await notifyEventInApp(tenantId, 'NOT-002', { dedupeKey, text });
@@ -396,7 +452,7 @@ async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text,
   }
 }
 
-async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, direct = false } = {}, deps = {}) {
+async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, direct = false, imageUrl } = {}, deps = {}) {
   const tenant = await loadTenant(tenantId);
   const events = flagsOf(tenant);
   if (!events[eventId]?.whatsapp) return { whatsapp: 'skipped', reason: 'off' };
@@ -413,6 +469,7 @@ async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, dir
         token: creds.token,
         to: dest,
         text,
+        imageUrl,
       }),
     });
     return { whatsapp: sent.duplicate ? 'already_sent' : 'sent' };
@@ -555,6 +612,10 @@ module.exports = {
   chatIdOf,
   shipByOf,
   assignText,
+  vendorOrderLabel,
+  vendorOrderDate,
+  vendorWhatsappCaption,
+  vendorOrderImage,
   publicSettings,
   saveNotificationSettings,
   notifyVendorAssigned,
