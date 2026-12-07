@@ -456,7 +456,7 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   assert.equal(body.countryCode, '+91');
   assert.equal(body.phoneNumber, '9111111111');
   assert.equal(body.type, 'Image', 'product photo goes as Interakt Image like the vendor WhatsApp group');
-  assert.equal(body.mediaUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
+  assert.equal(body.data.mediaUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
   assert.match(body.data.message, /🛒 Order ID: #70905-1/);
   assert.match(body.data.message, /📅 Order Date: 05-12-2026/);
   assert.equal(calls.some((call) => String(call.body || '').includes(COMPANY_WA)), false);

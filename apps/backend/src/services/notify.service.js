@@ -282,14 +282,13 @@ async function defaultWhatsapp({ token, to, text, imageUrl }) {
   };
   const caption = String(text || '');
   const mediaUrl = String(imageUrl || '').trim();
+  // Interakt expects mediaUrl inside data for Image session messages.
   const payload = /^https?:\/\//i.test(mediaUrl)
     ? {
       countryCode,
       phoneNumber,
       type: 'Image',
-      mediaUrl,
-      message: caption,
-      data: { message: caption },
+      data: { message: caption, mediaUrl },
     }
     : {
       countryCode,
