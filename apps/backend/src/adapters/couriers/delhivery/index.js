@@ -29,7 +29,10 @@ function httpCall(method, url, { headers = {}, body } = {}) {
     }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, text: body.toString('utf8'), body, headers: res.headers });
+      });
     });
     req.on('timeout', () => {
       req.destroy();
@@ -158,19 +161,39 @@ async function bookReturn(creds, shipment, opts) {
   return book(creds, { ...shipment, paymentMode: 'Pickup' }, opts);
 }
 
+function asPdfBuffer(res) {
+  const bytes = Buffer.isBuffer(res?.body) ? res.body : Buffer.from(res?.text || '', 'binary');
+  return bytes.slice(0, 4).toString() === '%PDF' ? bytes : null;
+}
+
 async function labelPdf(creds, awb, opts = {}) {
   const token = requireToken(creds);
   const request = gatedRequest(creds, opts.request, httpCall);
   const res = await request('GET', `${HOST}/api/p/packing_slip?wbns=${encodeURIComponent(awb)}&pdf=true`, {
     headers: authHeaders(token),
   });
-  const bytes = Buffer.isBuffer(res.body) ? res.body : Buffer.from(res.text || '');
-  if (res.status < 200 || res.status >= 300 || !bytes.slice(0, 4).toString().startsWith('%PDF')) {
+  if (res.status < 200 || res.status >= 300) {
     const err = new Error('Delhivery did not return a label PDF.');
     err.statusCode = 502;
     throw err;
   }
-  return bytes;
+  // Older Delhivery responses were raw PDF; current live API returns JSON with pdf_download_link.
+  const direct = asPdfBuffer(res);
+  if (direct) return direct;
+  const link = String(parseJson(res.text).packages?.[0]?.pdf_download_link || '').trim();
+  if (!/^https:\/\//i.test(link)) {
+    const err = new Error('Delhivery did not return a label PDF.');
+    err.statusCode = 502;
+    throw err;
+  }
+  const file = await request('GET', link, { headers: { Accept: 'application/pdf,*/*' } });
+  const pdf = asPdfBuffer(file);
+  if (file.status < 200 || file.status >= 300 || !pdf) {
+    const err = new Error('Delhivery did not return a label PDF.');
+    err.statusCode = 502;
+    throw err;
+  }
+  return pdf;
 }
 
 async function requestPickup(creds, opts = {}) {

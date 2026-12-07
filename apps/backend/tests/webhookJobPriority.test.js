@@ -43,3 +43,11 @@ test('webhook_dispatch is claimed before orders_pull so Shopify orders land like
   assert.equal(first.jobType, 'webhook_dispatch', 'realtime Shopify webhooks must not wait behind pulls/inventory');
   assert.equal(first.status, 'running');
 });
+
+test('BullMQ priority puts webhook_dispatch ahead of pulls and inventory (live uses BullMQ, not Mongo claimNext)', () => {
+  const { bullPriority } = require('../src/services/bullTransport');
+  assert.ok(bullPriority('webhook_dispatch') < bullPriority('orders_pull'), 'webhook must beat order pull');
+  assert.ok(bullPriority('webhook_dispatch') < bullPriority('products_pull'), 'webhook must beat products pull');
+  assert.ok(bullPriority('webhook_dispatch') < bullPriority('inventory_push'), 'webhook must beat inventory');
+  assert.ok(bullPriority('orders_pull') < bullPriority('inventory_push'), 'order pull still beats inventory flood');
+});

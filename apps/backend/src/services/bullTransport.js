@@ -67,14 +67,15 @@ async function startBullTransport(url, handler) {
   return true;
 }
 
-/** Lower number runs first. Order pulls must beat inventory floods. */
+/** Lower number runs first. Shopify webhooks must beat pulls (Shipway-style realtime). */
 function bullPriority(jobType) {
-  if (jobType === 'orders_pull') return 1;
-  if (jobType === 'return_pull') return 2;
-  if (jobType === 'products_pull') return 3;
-  if (jobType === 'stock_import') return 4;
+  if (jobType === 'webhook_dispatch') return 1;
+  if (jobType === 'orders_pull') return 2;
+  if (jobType === 'return_pull') return 3;
+  if (jobType === 'products_pull') return 4;
+  if (jobType === 'stock_import') return 5;
   if (jobType === 'inventory_push') return 10;
-  return 5;
+  return 6;
 }
 
 async function scheduleBull(row, delayMs = 0) {
@@ -112,6 +113,7 @@ async function stopBullTransport() {
 module.exports = {
   QUEUE_NAME,
   bullEnabled,
+  bullPriority,
   redisReachable,
   startBullTransport,
   scheduleBull,
