@@ -199,6 +199,28 @@ test('a Shopify order books the seller Delhivery AWB', async () => {
   assert.equal(fulfill.body.fulfillment.tracking_info.company, 'Delhivery');
 });
 
+test('Myntra ship refuses before RTD when the order has no packet id yet', async () => {
+  const tenant = await seller();
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'MYN-NOPKT',
+    channel: 'Myntra',
+    externalOrderId: 'SO-NOPKT',
+    source: 'channel_api',
+    channelLines: [{ sellerOrderId: 'SO-NOPKT', packetId: '', status: 'WP' }],
+  });
+  let rtdCalls = 0;
+  await assert.rejects(
+    () => bookMarketplace(tenant._id, 'MYN-NOPKT', {
+      myntraCreds: { merchantId: 'M1', secretKey: 'S1', storeId: 'STORE1', apiMode: 'live' },
+      myntraClient: { readyToDispatch: async () => { rtdCalls += 1; return { trackingNumber: 'SHOULD-NOT' }; } },
+    }),
+    /has not created a packet|waiting to pack/i,
+  );
+  assert.equal(rtdCalls, 0);
+  assert.equal(await Shipment.countDocuments({ tenantId: tenant._id, orderNo: 'MYN-NOPKT' }), 0);
+});
+
 test('Amazon and Myntra ship on the marketplace courier and never call Delhivery', async () => {
   const tenant = await seller();
   await Order.create({

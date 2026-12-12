@@ -297,6 +297,7 @@ test('a Myntra order shows Myntra Label in the header when packet id exists, not
   assert.match(page, /Ship on Myntra/);
   assert.match(page, /shipOnMarketplace/);
   assert.match(page, /Myntra orders use Myntra’s own label PDF/);
+  assert.match(page, /waiting to pack \/ WP/);
 });
 
 test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {

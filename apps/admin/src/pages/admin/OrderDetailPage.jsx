@@ -953,7 +953,7 @@ export default function OrderDetailPage() {
           <span className="font-medium">Myntra orders use Myntra’s own label PDF, not Delhivery Generate Label.</span>{' '}
           {packetId
             ? 'Use Myntra Label in the header to open the packet shipping label.'
-            : 'Myntra has not created a packet yet — Sync the order, or use Ship on Myntra when the line is ready to dispatch.'}
+            : 'No packet id yet (Myntra line still waiting to pack / WP). Pack on Myntra until status is PK with a packet id, Sync this order, then Myntra Label appears. Ship on Myntra only works after the packet exists.'}
         </div>
       )}
 

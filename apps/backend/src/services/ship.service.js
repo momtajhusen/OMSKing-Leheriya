@@ -922,9 +922,18 @@ async function bookMarketplaceNow(tenantId, orderNo, deps = {}) {
   if (channel === 'myntra') {
     const creds = deps.myntraCreds || credsOf(await getConnection(tenantId, 'myntra'));
     const line = (order.channelLines || [])[0] || {};
+    const packetId = String(line.packetId || '').trim();
+    if (!packetId) {
+      const err = new HttpError(
+        400,
+        'Myntra has not created a packet for this order yet (status is still waiting to pack). Pack it in Myntra / wait until the line shows PK with a packet id, then Ship on Myntra or open Myntra Label. Ready-to-dispatch was not called.',
+      );
+      err.terminal = true;
+      throw err;
+    }
     shipped = await myntra.shipOrder(creds, {
       sellerOrderId: line.sellerOrderId || order.externalOrderId,
-      packetId: line.packetId || '',
+      packetId,
       client: deps.myntraClient,
     });
   } else {
