@@ -373,11 +373,33 @@ export default function ShippingPage() {
   const shipMarketplace = async (order) => {
     setBusy(order.id);
     const next = await shipOnMarketplace(order.id);
+    if (next?.error) {
+      setBusy('');
+      toast.error(next.error);
+      return;
+    }
+    if (order.channel === 'Amazon') {
+      try {
+        await openAmazonLabel(next || order);
+        toast.success(`${order.id} label opened · AWB ${next.awb || ''}`);
+      } catch (err) {
+        toast.error(err.message || `AWB ${next.awb} saved, but the label PDF could not open`);
+      }
+      setBusy('');
+      return;
+    }
+    if (isChannelManaged(next || order)) {
+      try {
+        await openMyntraDocument(next || order, 'label');
+        toast.success(`${order.id} Myntra label opened${next.awb ? ` · AWB ${next.awb}` : ''}`);
+      } catch (err) {
+        toast.error(err.message || 'Myntra tracking saved, but the label PDF could not open');
+      }
+      setBusy('');
+      return;
+    }
     setBusy('');
-    if (next?.error) toast.error(next.error);
-    else if (order.channel === 'Amazon') {
-      toast.success(`${order.id} Easy Ship label ready. AWB ${next.awb}${next.labelReady === false ? ' · Amazon sent no label PDF, print it from Seller Central' : ''}`, { duration: 8000 });
-    } else toast.success(`${order.id} tracking saved on ${order.channel}. Delhivery was not used.`);
+    toast.success(`${order.id} tracking saved on ${order.channel}. Delhivery was not used.`);
   };
 
   return (
@@ -649,12 +671,12 @@ export default function ShippingPage() {
                         <div className="flex gap-2">
                           {row.marketplace && !row.tracking && can(PERMISSIONS.SHIPPING_GENERATE) && (
                             <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => shipMarketplace(row)}>
-                              {row.channel === 'Amazon' ? 'Easy Ship label' : `Ship on ${row.channel}`}
+                              Print Label
                             </Button>
                           )}
                           {row.channel === 'Amazon' && row.shipStatus === 'Label generated' && can(PERMISSIONS.SHIPPING_GENERATE) && (
                             <>
-                              <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => printAmazonLabel(row)}>Amazon label</Button>
+                              <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => printAmazonLabel(row)}>Print Label</Button>
                               <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => sendToReady(row)}>Ready to hand over</Button>
                               {can(PERMISSIONS.SHIPPING_CANCEL) && (
                                 <Button variant="ghost" size="sm" disabled={busy === row.id} onClick={() => cancelOwnLabel(row)}>Cancel label</Button>
@@ -663,7 +685,7 @@ export default function ShippingPage() {
                           )}
                           {row.channel === 'Amazon' && row.shipStatus === 'Ready' && can(PERMISSIONS.SHIPPING_GENERATE) && (
                             <>
-                              <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => printAmazonLabel(row)}>Amazon label</Button>
+                              <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => printAmazonLabel(row)}>Print Label</Button>
                               {row.manifestNo && (
                                 <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => printRowManifest(row)}>
                                   <Printer className="w-3 h-3 mr-1" />
@@ -675,7 +697,7 @@ export default function ShippingPage() {
                           )}
                           {isChannelManaged(row) && packetIdOf(row) && (
                             <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => openChannelLabel(row)}>
-                              {row.channel} label
+                              Print Label
                             </Button>
                           )}
                           {!row.marketplace && row.shipStatus === 'Label Pending' && can(PERMISSIONS.SHIPPING_GENERATE) && (

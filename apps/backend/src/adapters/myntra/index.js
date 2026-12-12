@@ -150,26 +150,63 @@ module.exports = {
   pullProducts: async (creds, opts) => (await pullCatalog(creds, opts)).rows,
   pullReturns,
   pullOrders: async () => { throw later('Myntra order pull starts in Phase 3'); },
-  shipOrder: async (creds, { sellerOrderId, packetId, client } = {}) => {
+  shipOrder: async (creds, {
+    sellerOrderId, orderLineId, lines, warehouse, client,
+  } = {}) => {
     if (!String(creds?.merchantId || '').trim() || !String(creds?.secretKey || '').trim()) {
       const err = new Error('Myntra ship was not called. Merchant Id and Secret Key are missing.');
       err.statusCode = 400;
       err.terminal = true;
       throw err;
     }
+    // Resolve the client first so apiMode / live gate fails before body validation.
     const api = client || createMyntraClient(creds);
+    const orderLineEntries = (Array.isArray(lines) && lines.length
+      ? lines
+      : [{ sellerOrderId, orderLineId }]
+    )
+      .map((line) => ({
+        sellerOrderId: String(line?.sellerOrderId || sellerOrderId || '').trim(),
+        orderLineId: String(line?.orderLineId || '').trim(),
+      }))
+      .filter((line) => line.sellerOrderId && line.orderLineId);
+    if (!orderLineEntries.length) {
+      const err = new Error('Myntra ready-to-dispatch needs sellerOrderId and orderLineId on the order lines.');
+      err.statusCode = 400;
+      err.terminal = true;
+      throw err;
+    }
+    const wh = String(warehouse || creds.storeId || creds.warehouseCode || '').trim();
     const result = await api.readyToDispatch({
-      sellerOrderId: String(sellerOrderId || ''),
-      packetId: String(packetId || ''),
-      warehouse: String(creds.storeId || creds.warehouseCode || ''),
+      ...(wh ? { warehouse: wh } : {}),
+      orderLineEntries,
     });
-    const trackingNumber = String(result?.trackingNumber || result?.packetId || packetId || '').trim();
-    if (!trackingNumber) {
-      const err = new Error('Myntra ready-to-dispatch did not return a tracking id.');
+    const rows = result?.orderLineEntries || result?.data?.orderLineEntries || [];
+    const first = rows[0] || {};
+    const packetIdOut = String(
+      first.packetId || result?.packetId || result?.data?.packetId || '',
+    ).trim();
+    const trackingNumber = String(
+      first.trackingNumber
+      || first.trackingId
+      || result?.trackingNumber
+      || result?.trackingId
+      || result?.data?.trackingNumber
+      || packetIdOut
+      || '',
+    ).trim();
+    if (!packetIdOut && !trackingNumber) {
+      const err = new Error('Myntra ready-to-dispatch did not return a packet id or tracking id.');
       err.statusCode = 502;
       throw err;
     }
-    return { trackingNumber, courier: 'myntra' };
+    return {
+      trackingNumber,
+      packetId: packetIdOut,
+      courierCode: String(first.courierCode || result?.courierCode || '').trim(),
+      courier: 'myntra',
+      lines: rows,
+    };
   },
   pushInventory: async (creds, { items = [], client } = {}) => {
     if (!String(creds?.merchantId || '').trim() || !String(creds?.secretKey || '').trim()) {

@@ -10,9 +10,12 @@ const Order = require('../src/models/Order');
 const SkuMapping = require('../src/models/SkuMapping');
 const WebhookEvent = require('../src/models/WebhookEvent');
 const MasterSku = require('../src/models/MasterSku');
+const Product = require('../src/models/Product');
 const { createMyntraClient, orderWindows, extractPdf } = require('../src/adapters/myntra/client');
 const { upsertConnection } = require('../src/services/channelConnection.service');
-const { pullMyntraOrders, mapMyntraOrder, orderStatus, parseMyntraDate, isMyntraHyperlocal } = require('../src/services/myntraSync.service');
+const {
+  pullMyntraOrders, mapMyntraOrder, orderStatus, parseMyntraDate, isMyntraHyperlocal, masterNamesFor,
+} = require('../src/services/myntraSync.service');
 const app = require('../src/app');
 
 let memory;
@@ -268,6 +271,53 @@ test('mapper builds an OMS order with items, tax, AWB and channel lines', () => 
   assert.equal(mapped.items[0].gst, 5);
   assert.equal(mapped.channelLines[0].packetId, 'P1');
   assert.equal(mapped.city, 'Jaipur, Rajasthan, 302001');
+});
+
+test('Myntra masterNamesFor uses the Shopify listing photo, not a shared product photo', async () => {
+  const tenant = await Tenant.create({ name: 'Photo shop', slug: `myn-photo-${Date.now()}`, kind: 'merchant' });
+  const shared = 'https://cdn.shopify.com/s/files/shared-product.jpg';
+  const product = await Product.create({
+    tenantId: tenant._id,
+    name: 'Premium Bhagalpuri',
+    images: [shared],
+  });
+  const m1 = await MasterSku.create({
+    tenantId: tenant._id, productId: product._id, code: 'LEHSLUB1', name: 'Premium Bhagalpuri',
+  });
+  const m25 = await MasterSku.create({
+    tenantId: tenant._id, productId: product._id, code: 'LEHSLUB25', name: 'Premium Bhagalpuri',
+  });
+  await SkuMapping.create([
+    {
+      tenantId: tenant._id, masterSkuId: m1._id, channel: 'myntra',
+      channelVariantId: 'Lehslub1', channelSkuCode: 'Lehslub1', channelSkuCodeNorm: 'LEHSLUB1',
+      imageUrl: '', syncStatus: 'synced',
+    },
+    {
+      tenantId: tenant._id, masterSkuId: m25._id, channel: 'myntra',
+      channelVariantId: 'Lehslub25', channelSkuCode: 'Lehslub25', channelSkuCodeNorm: 'LEHSLUB25',
+      imageUrl: '', syncStatus: 'synced',
+    },
+    {
+      tenantId: tenant._id, masterSkuId: m1._id, channel: 'shopify',
+      channelVariantId: 'v1', channelSkuCode: 'Lehslub1', channelSkuCodeNorm: 'LEHSLUB1',
+      imageUrl: 'https://cdn.shopify.com/s/files/lehslub1.jpg', syncStatus: 'synced',
+    },
+    {
+      tenantId: tenant._id, masterSkuId: m25._id, channel: 'shopify',
+      channelVariantId: 'v25', channelSkuCode: 'Lehslub25', channelSkuCodeNorm: 'LEHSLUB25',
+      imageUrl: 'https://cdn.shopify.com/s/files/lehslub25.jpg', syncStatus: 'synced',
+    },
+  ]);
+  const names = await masterNamesFor(tenant._id, ['Lehslub1', 'Lehslub25']);
+  assert.equal(names.get('Lehslub1').imageUrl, 'https://cdn.shopify.com/s/files/lehslub1.jpg');
+  assert.equal(names.get('Lehslub25').imageUrl, 'https://cdn.shopify.com/s/files/lehslub25.jpg');
+  assert.notEqual(names.get('Lehslub1').imageUrl, shared);
+  const mapped = mapMyntraOrder('IMG1', [
+    detail('S-IMG', [{ sku: 'Lehslub1', status_code: 'WP' }, { sku: 'Lehslub25', status_code: 'WP' }]),
+  ], names);
+  assert.equal(mapped.items[0].imageUrl, 'https://cdn.shopify.com/s/files/lehslub1.jpg');
+  assert.equal(mapped.items[1].imageUrl, 'https://cdn.shopify.com/s/files/lehslub25.jpg');
 });
 
 test('order pull is idempotent and turns Myntra SKUs into masters', async () => {

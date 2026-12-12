@@ -135,14 +135,16 @@ async function imagesBySku(tenantId, keys) {
 
 function withImage(row, bySku) {
   if (!row) return row;
-  const own = firstImage([row.imageUrl]);
-  if (own) return row;
-  const url = firstImage([
+  // Catalog SKU photo wins over a stamped line photo so shared product images
+  // (e.g. several Myntra SKUs mapped to one Shopify product) do not stick.
+  const catalog = firstImage([
     imageForSku(bySku, row.sku || row.code),
     imageForSku(bySku, row.name || row.title || row.channelTitle),
     row.masterSkuId ? bySku.get(`id:${row.masterSkuId}`) : '',
   ]);
-  if (url) return { ...row, imageUrl: url };
+  if (catalog) return { ...row, imageUrl: catalog };
+  const own = firstImage([row.imageUrl]);
+  if (own) return row;
   if (row.imageUrl) return { ...row, imageUrl: '' };
   return row;
 }

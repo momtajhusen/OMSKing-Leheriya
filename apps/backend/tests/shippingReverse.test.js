@@ -199,26 +199,56 @@ test('a Shopify order books the seller Delhivery AWB', async () => {
   assert.equal(fulfill.body.fulfillment.tracking_info.company, 'Delhivery');
 });
 
-test('Myntra ship refuses before RTD when the order has no packet id yet', async () => {
+test('Myntra ship RTDs with order lines when there is no packet yet, then stores packet id + AWB', async () => {
   const tenant = await seller();
   await Order.create({
     tenantId: tenant._id,
     orderNo: 'MYN-NOPKT',
     channel: 'Myntra',
-    externalOrderId: 'SO-NOPKT',
+    externalOrderId: '100551289965',
+    warehouseCode: 'C55185W28092',
     source: 'channel_api',
-    channelLines: [{ sellerOrderId: 'SO-NOPKT', packetId: '', status: 'WP' }],
+    channelLines: [{
+      sellerOrderId: '1d5f8ad0-81f2-4ea0-9efd-a19372910808',
+      orderLineId: '11606097427',
+      sku: 'Leh-kd841',
+      packetId: '',
+      status: 'WP',
+    }],
   });
-  let rtdCalls = 0;
-  await assert.rejects(
-    () => bookMarketplace(tenant._id, 'MYN-NOPKT', {
-      myntraCreds: { merchantId: 'M1', secretKey: 'S1', storeId: 'STORE1', apiMode: 'live' },
-      myntraClient: { readyToDispatch: async () => { rtdCalls += 1; return { trackingNumber: 'SHOULD-NOT' }; } },
-    }),
-    /has not created a packet|waiting to pack/i,
-  );
-  assert.equal(rtdCalls, 0);
-  assert.equal(await Shipment.countDocuments({ tenantId: tenant._id, orderNo: 'MYN-NOPKT' }), 0);
+  let rtdBody = null;
+  const shipment = await bookMarketplace(tenant._id, 'MYN-NOPKT', {
+    myntraCreds: { merchantId: 'M1', secretKey: 'S1', storeId: 'STORE1', apiMode: 'live' },
+    myntraClient: {
+      readyToDispatch: async (body) => {
+        rtdBody = body;
+        return {
+          statusType: 'SUCCESS',
+          orderLineEntries: [{
+            sellerOrderId: '1d5f8ad0-81f2-4ea0-9efd-a19372910808',
+            orderLineId: '11606097427',
+            packetId: 'PKT-NEW-1',
+            trackingNumber: 'MYEC-NEW-1',
+            courierCode: 'MYNTRA',
+          }],
+        };
+      },
+    },
+  });
+  assert.deepEqual(rtdBody, {
+    warehouse: 'C55185W28092',
+    orderLineEntries: [{
+      sellerOrderId: '1d5f8ad0-81f2-4ea0-9efd-a19372910808',
+      orderLineId: '11606097427',
+    }],
+  });
+  assert.equal(shipment.awb, 'MYEC-NEW-1');
+  assert.equal(shipment.courier, 'myntra');
+  const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'MYN-NOPKT' });
+  assert.equal(order.awb, 'MYEC-NEW-1');
+  assert.equal(order.channelLines[0].packetId, 'PKT-NEW-1');
+  assert.equal(order.channelLines[0].trackingNumber, 'MYEC-NEW-1');
+  assert.equal(order.status, 'Ready to Ship');
 });
 
 test('Amazon and Myntra ship on the marketplace courier and never call Delhivery', async () => {
@@ -236,8 +266,9 @@ test('Amazon and Myntra ship on the marketplace courier and never call Delhivery
     orderNo: 'MYN-MKT',
     channel: 'Myntra',
     externalOrderId: 'SO-9',
+    warehouseCode: 'WH-MYN',
     source: 'channel_api',
-    channelLines: [{ sellerOrderId: 'SO-9', packetId: 'PKT-9' }],
+    channelLines: [{ sellerOrderId: 'SO-9', orderLineId: 'OL-9', packetId: '', status: 'WP' }],
   });
   const watched = watchDelhivery();
   const sockets = blockSockets();
@@ -252,7 +283,11 @@ test('Amazon and Myntra ship on the marketplace courier and never call Delhivery
     });
     const myntraShipment = await bookMarketplace(tenant._id, 'MYN-MKT', {
       myntraCreds: { merchantId: 'M1', secretKey: 'S1', storeId: 'STORE1', apiMode: 'live' },
-      myntraClient: { readyToDispatch: async () => ({ trackingNumber: 'MYN-AWB-9' }) },
+      myntraClient: {
+        readyToDispatch: async () => ({
+          orderLineEntries: [{ orderLineId: 'OL-9', packetId: 'PKT-9', trackingNumber: 'MYN-AWB-9' }],
+        }),
+      },
     });
     assert.equal(watched.count(), 0);
     assert.equal(sockets.calls.length, 0);
@@ -356,7 +391,7 @@ test('a live courier or marketplace socket opens only when apiMode is live', asy
       /apiMode|Live API/,
     );
     await assert.rejects(
-      () => myntra.shipOrder(myntraCreds, { sellerOrderId: 'SO-1', packetId: 'PKT-1' }),
+      () => myntra.shipOrder(myntraCreds, { sellerOrderId: 'SO-1', orderLineId: 'OL-1' }),
       /apiMode|Live API/,
     );
     await assert.rejects(

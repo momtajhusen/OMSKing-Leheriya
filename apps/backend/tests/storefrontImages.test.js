@@ -41,6 +41,26 @@ describe('product photos on orders', () => {
     assert.equal(painted.subOrders[0].imageUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
   });
 
+  it('replaces a shared product photo with the catalog photo for that SKU', () => {
+    const shared = 'https://cdn.shopify.com/s/files/shared-product.jpg';
+    const bySku = new Map([
+      ['lehslub1', 'https://cdn.shopify.com/s/files/lehslub1.jpg'],
+      ['lehslub25', 'https://cdn.shopify.com/s/files/lehslub25.jpg'],
+    ]);
+    const painted = paintOrder({
+      items: [
+        { sku: 'Lehslub1', imageUrl: shared },
+        { sku: 'Lehslub25', imageUrl: shared },
+      ],
+      subOrders: [{ sku: 'Lehslub1', imageUrl: shared }],
+      channelLines: [{ sku: 'Lehslub25', imageUrl: shared }],
+    }, bySku);
+    assert.equal(painted.items[0].imageUrl, 'https://cdn.shopify.com/s/files/lehslub1.jpg');
+    assert.equal(painted.items[1].imageUrl, 'https://cdn.shopify.com/s/files/lehslub25.jpg');
+    assert.equal(painted.subOrders[0].imageUrl, 'https://cdn.shopify.com/s/files/lehslub1.jpg');
+    assert.equal(painted.channelLines[0].imageUrl, 'https://cdn.shopify.com/s/files/lehslub25.jpg');
+  });
+
   it('uses the variant photo when the storefront catalog has one', () => {
     const images = imagesFromStorefront([{
       images: [

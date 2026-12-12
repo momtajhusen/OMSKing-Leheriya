@@ -21,7 +21,7 @@ import { FileText, Printer, ArrowLeft, Store, RotateCcw, CheckCircle, Pencil, Re
 import { isChannelManaged, packetIdOf, openMyntraDocument, openAmazonLabel } from '../../lib/channelOrders';
 import { isMyntraHyperlocal } from '../../lib/myntraHyperlocal';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
-import { amazonLabelStep, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote } from '../../lib/shippingStatus';
+import { amazonLabelStep, trackingOf, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote } from '../../lib/shippingStatus';
 import { openPrintHtml } from '../../lib/orderPrint';
 import { shortOrderId, shortSubOrderId } from '../../lib/orderIds';
 import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../../lib/vendorLines';
@@ -340,33 +340,63 @@ export default function OrderDetailPage() {
     }
   };
 
+  /** One click: book Easy Ship if needed, then always open the label PDF. */
   const printAmazonLabel = async () => {
-    // Snapshot ids so a fast navigation cannot open another channel's PDF in this click.
-    const snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
+    setBusy('amazon-label');
     try {
+      let snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
+      if (!trackingOf(order) && amazonLabelStep(order) === 'make') {
+        const result = await amazonLabels([order.id]);
+        if (result?.error) { toast.error(result.error); return; }
+        const made = result?.done?.[0];
+        if (!made) { toast.error(result?.failed?.[0]?.reason || 'Easy Ship label was not made'); return; }
+        snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
+        toast.success(`Label ready · AWB ${made.awb}`);
+      }
       await openAmazonLabel(snap);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(err.message || 'Could not open the Amazon label');
+    } finally {
+      setBusy('');
     }
   };
 
-  const runAmazonLabel = async () => {
-    setBusy('amazon-label');
-    const result = await amazonLabels([order.id]);
-    setBusy('');
-    if (result?.error) { toast.error(result.error); return; }
-    const made = result?.done?.[0];
-    if (!made) { toast.error(result?.failed?.[0]?.reason || 'Easy Ship label was not made'); return; }
-    toast.success(`Easy Ship label made. AWB ${made.awb}.`);
-    await printAmazonLabel();
-  };
-
-  const runMyntraShip = async () => {
-    setBusy('myntra-ship');
-    const next = await shipOnMarketplace(order.id);
-    setBusy('');
-    if (next?.error) { toast.error(next.error); return; }
-    toast.success(`${order.channel} tracking saved. Print Myntra Label when the packet id is on the order.`);
+  /** One click: RTD if needed, then always open the Myntra packet label PDF. */
+  const printMyntraLabel = async () => {
+    setBusy('label');
+    try {
+      let snap = {
+        id: order.id,
+        orderNo: order.orderNo,
+        channel: order.channel,
+        source: order.source,
+        channelLines: order.channelLines,
+      };
+      if (!packetIdOf(snap)) {
+        const next = await shipOnMarketplace(order.id);
+        if (next?.error) {
+          toast.error(next.error);
+          return;
+        }
+        snap = {
+          id: next.id || order.id,
+          orderNo: next.orderNo || order.orderNo,
+          channel: next.channel || order.channel,
+          source: next.source || order.source,
+          channelLines: next.channelLines || order.channelLines,
+        };
+        if (!packetIdOf(snap)) {
+          toast.error('Myntra ready-to-dispatch did not return a packet id. Sync the order and try again.');
+          return;
+        }
+        toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
+      }
+      await openMyntraDocument(snap, 'label');
+    } catch (err) {
+      toast.error(err.message || 'Could not open the Myntra label');
+    } finally {
+      setBusy('');
+    }
   };
 
   /** B2C: one click, no GSTIN modal. */
@@ -559,6 +589,10 @@ export default function OrderDetailPage() {
   };
 
   const runChannelDoc = async (type) => {
+    if (type === 'label') {
+      await printMyntraLabel();
+      return;
+    }
     const snap = {
       id: order.id,
       orderNo: order.orderNo,
@@ -701,46 +735,28 @@ export default function OrderDetailPage() {
               {busy === 'pickup' ? 'Scheduling…' : 'Schedule Pickup'}
             </Button>
           )}
-          {canMakeLabel && amazonStep === 'make' && (
+          {canMakeLabel && amazonStep && (
             <Button
               type="button"
               variant="outline"
               className="gap-2 shadow-sm"
               disabled={busy === 'amazon-label'}
-              onClick={runAmazonLabel}
+              onClick={printAmazonLabel}
             >
               <Printer className="h-4 w-4" />
-              {busy === 'amazon-label' ? 'Making label…' : 'Make Easy Ship label'}
+              {busy === 'amazon-label' ? 'Printing…' : 'Print Label'}
             </Button>
           )}
-          {canMakeLabel && amazonStep === 'print' && (
-            <Button type="button" variant="outline" className="gap-2 shadow-sm" onClick={printAmazonLabel}>
-              <Printer className="h-4 w-4" />
-              Amazon label
-            </Button>
-          )}
-          {canMakeLabel && channelManaged && packetId && (
+          {canMakeLabel && channelManaged && (packetId || !['Cancelled', 'Delivered', 'Returned'].includes(order.status)) && (
             <Button
               type="button"
               variant="outline"
               className="gap-2 shadow-sm"
               disabled={busy === 'label'}
-              onClick={() => runChannelDoc('label')}
+              onClick={printMyntraLabel}
             >
               <Printer className="h-4 w-4" />
-              {busy === 'label' ? 'Opening…' : 'Myntra Label'}
-            </Button>
-          )}
-          {canMakeLabel && channelManaged && !packetId && !['Cancelled', 'Delivered', 'Returned'].includes(order.status) && !order.awb && (
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-2 shadow-sm"
-              disabled={busy === 'myntra-ship'}
-              onClick={runMyntraShip}
-            >
-              <Printer className="h-4 w-4" />
-              {busy === 'myntra-ship' ? 'Shipping…' : 'Ship on Myntra'}
+              {busy === 'label' ? 'Printing…' : 'Print Label'}
             </Button>
           )}
           <DropdownMenu
@@ -787,54 +803,44 @@ export default function OrderDetailPage() {
                 </DropdownMenuItem>
               </>
             )}
-            {channelManaged && packetId && (
+            {channelManaged && (
               <>
-                <DropdownMenuItem disabled={busy === 'invoice' || !order.invoiceNo} onClick={() => runChannelDoc('invoice')}>
-                  <FileText className="h-4 w-4 text-muted-foreground" />
-                  {busy === 'invoice' ? 'Opening…' : 'Myntra Invoice'}
-                </DropdownMenuItem>
-                {canMakeLabel && (
-                  <DropdownMenuItem disabled={busy === 'label'} onClick={() => runChannelDoc('label')}>
+                {packetId && (
+                  <DropdownMenuItem disabled={busy === 'invoice' || !order.invoiceNo} onClick={() => runChannelDoc('invoice')}>
+                    <FileText className="h-4 w-4 text-muted-foreground" />
+                    {busy === 'invoice' ? 'Opening…' : 'Myntra Invoice'}
+                  </DropdownMenuItem>
+                )}
+                {canMakeLabel && (packetId || !['Cancelled', 'Delivered', 'Returned'].includes(order.status)) && (
+                  <DropdownMenuItem disabled={busy === 'label'} onClick={printMyntraLabel}>
                     <Printer className="h-4 w-4 text-muted-foreground" />
-                    {busy === 'label' ? 'Opening…' : 'Myntra Label'}
+                    {busy === 'label' ? 'Printing…' : 'Print Label'}
                   </DropdownMenuItem>
                 )}
               </>
             )}
-            {canMakeLabel && channelManaged && !packetId && !['Cancelled', 'Delivered', 'Returned'].includes(order.status) && !order.awb && (
-              <DropdownMenuItem disabled={busy === 'myntra-ship'} onClick={runMyntraShip}>
+            {canMakeLabel && amazonStep && (
+              <DropdownMenuItem disabled={busy === 'amazon-label'} onClick={printAmazonLabel}>
                 <Printer className="h-4 w-4 text-muted-foreground" />
-                {busy === 'myntra-ship' ? 'Shipping…' : 'Ship on Myntra'}
-              </DropdownMenuItem>
-            )}
-            {canMakeLabel && amazonStep === 'make' && (
-              <DropdownMenuItem disabled={busy === 'amazon-label'} onClick={runAmazonLabel}>
-                <Printer className="h-4 w-4 text-muted-foreground" />
-                {busy === 'amazon-label' ? 'Making label…' : 'Make Easy Ship label'}
-              </DropdownMenuItem>
-            )}
-            {canMakeLabel && amazonStep === 'print' && (
-              <DropdownMenuItem onClick={printAmazonLabel}>
-                <Printer className="h-4 w-4 text-muted-foreground" />
-                Amazon label
+                {busy === 'amazon-label' ? 'Printing…' : 'Print Label'}
               </DropdownMenuItem>
             )}
             {canMakeLabel && !amazonOrder && order.courier === 'Amazon Shipping' && order.awb && (
-              <DropdownMenuItem onClick={printAmazonLabel}>
+              <DropdownMenuItem disabled={busy === 'amazon-label'} onClick={printAmazonLabel}>
                 <Printer className="h-4 w-4 text-muted-foreground" />
-                Amazon Shipping label
+                Print Label
               </DropdownMenuItem>
             )}
             {canMakeLabel && !amazonOrder && /^blue\s*dart$/i.test(order.courier || '') && order.awb && (
-              <DropdownMenuItem onClick={printAmazonLabel}>
+              <DropdownMenuItem disabled={busy === 'amazon-label'} onClick={printAmazonLabel}>
                 <Printer className="h-4 w-4 text-muted-foreground" />
-                Blue Dart label
+                Print Label
               </DropdownMenuItem>
             )}
             {canMakeLabel && !amazonOrder && /shree[-\s]?maruti|^maruti$/i.test(order.courier || '') && order.awb && (
-              <DropdownMenuItem onClick={printAmazonLabel}>
+              <DropdownMenuItem disabled={busy === 'amazon-label'} onClick={printAmazonLabel}>
                 <Printer className="h-4 w-4 text-muted-foreground" />
-                Shree Maruti label
+                Print Label
               </DropdownMenuItem>
             )}
             {canMakeLabel && !channelManaged && !amazonOrder && (order.awb || ['Dispatched', 'Ready to Ship'].includes(order.status)) && (
@@ -938,22 +944,28 @@ export default function OrderDetailPage() {
 
       {amazonOrder && (
         <div role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <span className="font-medium">Amazon orders use Amazon Easy Ship labels, not Delhivery.</span>{' '}
-          {amazonStep === 'make' && 'Make Easy Ship label books the Amazon pickup, saves the AWB and opens the label PDF. '}
-          {amazonStep === 'print' && `Label made${order.awb ? ` · AWB ${order.awb}` : ''}${amazonSlot ? ` · ${amazonSlot}` : ''}. Print it with Amazon label. `}
-          {!amazonStep && 'This order is closed on Amazon, so OMSKing cannot make a new Easy Ship label. '}
+          {amazonStep ? (
+            <>
+              <span className="font-medium">Print Label</span>
+              {' '}books Easy Ship if needed and opens the Amazon label PDF here
+              {order.awb ? ` · AWB ${order.awb}` : ''}
+              {amazonSlot ? ` · ${amazonSlot}` : ''}.
+            </>
+          ) : (
+            <span>This order is closed on Amazon, so OMSKing cannot print a new Easy Ship label.</span>
+          )}
+          {' '}
           <span className="text-muted-foreground">
-            Bulk labels, Mark dispatched and Cancel label are on the{' '}
+            Bulk / Cancel are on the{' '}
             <Link to="/shipping" className="underline">Shipping page</Link>.
           </span>
         </div>
       )}
       {channelManaged && (
         <div role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <span className="font-medium">Myntra orders use Myntra’s own label PDF, not Delhivery Generate Label.</span>{' '}
-          {packetId
-            ? 'Use Myntra Label in the header to open the packet shipping label.'
-            : 'No packet id yet (Myntra line still waiting to pack / WP). Pack on Myntra until status is PK with a packet id, Sync this order, then Myntra Label appears. Ship on Myntra only works after the packet exists.'}
+          <span className="font-medium">Print Label</span>
+          {' '}packs on Myntra (ready-to-dispatch) if needed, then opens the shipping-label PDF here
+          {order.awb ? ` · AWB ${order.awb}` : ''}.
         </div>
       )}
 

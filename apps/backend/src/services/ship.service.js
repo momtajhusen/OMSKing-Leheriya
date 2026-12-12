@@ -921,21 +921,53 @@ async function bookMarketplaceNow(tenantId, orderNo, deps = {}) {
   let shipped;
   if (channel === 'myntra') {
     const creds = deps.myntraCreds || credsOf(await getConnection(tenantId, 'myntra'));
-    const line = (order.channelLines || [])[0] || {};
-    const packetId = String(line.packetId || '').trim();
-    if (!packetId) {
-      const err = new HttpError(
-        400,
-        'Myntra has not created a packet for this order yet (status is still waiting to pack). Pack it in Myntra / wait until the line shows PK with a packet id, then Ship on Myntra or open Myntra Label. Ready-to-dispatch was not called.',
+    const lines = order.channelLines || [];
+    const already = lines.find((line) => String(line.packetId || '').trim());
+    if (already?.packetId) {
+      // Packet already exists (OMSGuru / prior RTD) — do not call RTD again; reprint uses packet label API.
+      shipped = {
+        trackingNumber: String(already.trackingNumber || order.awb || already.packetId).trim(),
+        packetId: String(already.packetId).trim(),
+        courierCode: String(already.courierCode || '').trim(),
+        courier: 'myntra',
+      };
+    } else {
+      const openLines = lines.filter((line) => String(line.orderLineId || '').trim()
+        && String(line.sellerOrderId || '').trim()
+        && !String(line.packetId || '').trim());
+      if (!openLines.length) {
+        const err = new HttpError(
+          400,
+          'Myntra ready-to-dispatch needs sellerOrderId and orderLineId on the order. Sync the order from Myntra, then try Myntra Label again.',
+        );
+        err.terminal = true;
+        throw err;
+      }
+      shipped = await myntra.shipOrder(creds, {
+        warehouse: order.warehouseCode || creds.storeId || creds.warehouseCode,
+        lines: openLines,
+        client: deps.myntraClient,
+      });
+      const byLine = new Map(
+        (shipped.lines || [])
+          .filter((row) => row?.orderLineId)
+          .map((row) => [String(row.orderLineId), row]),
       );
-      err.terminal = true;
-      throw err;
+      for (const line of order.channelLines || []) {
+        const hit = byLine.get(String(line.orderLineId || '')) || (
+          openLines.some((open) => String(open.orderLineId) === String(line.orderLineId)) ? shipped : null
+        );
+        if (!hit) continue;
+        if (hit.packetId || shipped.packetId) line.packetId = String(hit.packetId || shipped.packetId);
+        if (hit.trackingNumber || hit.trackingId || shipped.trackingNumber) {
+          line.trackingNumber = String(hit.trackingNumber || hit.trackingId || shipped.trackingNumber);
+        }
+        if (hit.courierCode || shipped.courierCode) {
+          line.courierCode = String(hit.courierCode || shipped.courierCode);
+        }
+        if (line.packetId) line.status = 'PK';
+      }
     }
-    shipped = await myntra.shipOrder(creds, {
-      sellerOrderId: line.sellerOrderId || order.externalOrderId,
-      packetId,
-      client: deps.myntraClient,
-    });
   } else {
     throw new HttpError(400, `${order.channel} has no ship API.`);
   }
@@ -946,12 +978,15 @@ async function bookMarketplaceNow(tenantId, orderNo, deps = {}) {
     courier: shipped.courier,
     awb: shipped.trackingNumber,
     status: 'booked',
-    warehouseCode: 'WH-001',
+    warehouseCode: order.warehouseCode || 'WH-001',
     bookedAt: new Date(),
   });
   order.awb = shipped.trackingNumber;
-  order.courier = shipped.courier;
-  order.status = 'Dispatched';
+  order.courier = shipped.courierCode || shipped.courier;
+  // RTD packs the line (PK) — still Ready to Ship until Myntra picks up / marks SH.
+  order.status = order.status === 'Dispatched' || order.status === 'Delivered'
+    ? order.status
+    : 'Ready to Ship';
   order.labelGeneratedAt = new Date();
   await order.save();
   return shipment;

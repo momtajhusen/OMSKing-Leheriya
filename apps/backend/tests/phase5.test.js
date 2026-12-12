@@ -211,13 +211,18 @@ test('a Myntra order stores partner tracking and never calls Delhivery', async (
     orderNo: 'MYN-1',
     channel: 'Myntra',
     externalOrderId: 'SO-1',
+    warehouseCode: 'STORE1',
     source: 'channel_api',
-    channelLines: [{ sellerOrderId: 'SO-1', packetId: 'PKT-1' }],
+    channelLines: [{ sellerOrderId: 'SO-1', orderLineId: 'OL-1', packetId: '', status: 'WP' }],
   });
   let delhiveryCalls = 0;
   const shipment = await bookMarketplace(tenant._id, 'MYN-1', {
     myntraCreds: { merchantId: 'M1', secretKey: 'S1', storeId: 'STORE1' },
-    myntraClient: { readyToDispatch: async () => ({ trackingNumber: 'MYN-TRACK-4' }) },
+    myntraClient: {
+      readyToDispatch: async () => ({
+        orderLineEntries: [{ orderLineId: 'OL-1', packetId: 'PKT-1', trackingNumber: 'MYN-TRACK-4' }],
+      }),
+    },
     delhiveryRequest: async () => { delhiveryCalls += 1; },
   });
   assert.equal(delhiveryCalls, 0);

@@ -2,7 +2,7 @@ const Order = require('../models/Order');
 const MasterSku = require('../models/MasterSku');
 const Product = require('../models/Product');
 const SkuMapping = require('../models/SkuMapping');
-const { firstImage } = require('../lib/catalogImages');
+const { firstImage, imagesBySku, imageForSku } = require('../lib/catalogImages');
 const { createMyntraClient } = require('../adapters/myntra/client');
 const { getConnection, credsOf, patchCreds } = require('./channelConnection.service');
 const { ingestListing, createMasterForListing } = require('./catalogMapping.service');
@@ -122,6 +122,11 @@ async function masterNamesFor(tenantId, skus) {
     : [];
   const imageByProduct = new Map(products.map((product) => [String(product._id), firstImage(product.images)]));
   const byId = new Map(masters.map((m) => [String(m._id), m]));
+  const bySku = await imagesBySku(tenantId, [
+    ...skus,
+    ...maps.flatMap((m) => [m.channelSkuCode, m.channelVariantId]),
+    ...masters.map((m) => m.code),
+  ].filter(Boolean));
   const out = new Map();
   maps.forEach((m) => {
     const master = m.masterSkuId ? byId.get(String(m.masterSkuId)) : null;
@@ -131,7 +136,14 @@ async function masterNamesFor(tenantId, skus) {
         mappingId: String(m._id),
         name: master.name,
         code: master.code,
-        imageUrl: imageByProduct.get(String(master.productId)) || '',
+        // Prefer channel / Shopify listing photo over the shared parent product image.
+        imageUrl: firstImage([
+          m.imageUrl,
+          imageForSku(bySku, m.channelSkuCode),
+          imageForSku(bySku, m.channelVariantId),
+          imageForSku(bySku, master.code),
+          imageByProduct.get(String(master.productId)),
+        ]),
       };
       if (m.channelVariantId) out.set(m.channelVariantId, info);
       if (m.channelSkuCode) out.set(m.channelSkuCode, info);

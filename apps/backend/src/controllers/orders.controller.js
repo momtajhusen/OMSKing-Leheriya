@@ -1498,6 +1498,13 @@ async function shipOrder(req, res) {
     const label = shipment.labelPdf ? 'Label PDF is ready to print.' : 'Amazon sent no label PDF; print it from Seller Central.';
     return successResponse(res, { ...dto, labelReady: Boolean(shipment.labelPdf) }, `Amazon Easy Ship label generated. AWB ${shipment.awb}. ${label}`);
   }
+  if (order.channel === 'Myntra') {
+    return successResponse(
+      res,
+      dto,
+      `Myntra ready-to-dispatch done. AWB ${shipment.awb}. Open Myntra Label for the packet PDF.`,
+    );
+  }
   return successResponse(res, dto, `${order.channel} tracking saved. Delhivery was not called.`);
 }
 

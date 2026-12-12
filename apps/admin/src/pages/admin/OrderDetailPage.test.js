@@ -277,27 +277,27 @@ test('the vendor tracking table has a Date of delivery column that opens the tra
   assert.match(page, /aria-label=\{`Edit date of delivery for \$\{shortSubOrderId\(order, sub\)\}`\}/);
 });
 
-test('an Amazon order shows an Easy Ship label button with a short note instead of the Delhivery Generate Label', () => {
+test('an Amazon order shows one Print Label button that books Easy Ship if needed then opens the PDF', () => {
   assert.match(page, /const amazonStep = amazonLabelStep\(order\)/);
   assert.match(page, /!channelManaged && !amazonOrder && \(/, 'Generate Label (Delhivery) stays for non-Amazon orders only');
   assert.match(page, /!channelManaged && !amazonOrder && \(\s*<Button variant="ghost" size="sm" disabled=\{busy === sub\.id\} onClick=\{\(\) => runLabel\(sub\.id\)\}/, 'no Delhivery Label per Amazon sub-order');
   assert.match(page, /amazonLabels\(\[order\.id\]\)/);
-  assert.match(page, /Make Easy Ship label/);
-  assert.match(page, /amazonStep === 'make' && \([\s\S]*?runAmazonLabel/, 'header shows Make Easy Ship label');
+  assert.match(page, /Print Label/);
+  assert.match(page, /amazonStep && \([\s\S]*?printAmazonLabel/, 'header Print Label for Amazon make or reprint');
   assert.match(page, /openAmazonLabel\(/);
-  assert.match(page, /Amazon orders use Amazon Easy Ship labels, not Delhivery/);
+  assert.match(page, /books Easy Ship if needed and opens the Amazon label PDF here/);
   assert.match(page, /to="\/shipping"/);
   assert.match(page, /canMakeLabel/, 'Amazon/Myntra label uses same staff gate as Shopify Generate Label');
+  assert.doesNotMatch(page, /Make Easy Ship label/);
 });
 
-test('a Myntra order shows Myntra Label in the header when packet id exists, not Delhivery Generate Label', () => {
-  assert.match(page, /channelManaged && packetId/);
-  assert.match(page, /Myntra Label/);
-  assert.match(page, /runChannelDoc\('label'\)/);
-  assert.match(page, /Ship on Myntra/);
+test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delhivery Generate Label', () => {
+  assert.match(page, /printMyntraLabel/);
+  assert.match(page, /Print Label/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /Myntra orders use Myntra’s own label PDF/);
-  assert.match(page, /waiting to pack \/ WP/);
+  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed/);
+  assert.doesNotMatch(page, /Ship on Myntra/);
+  assert.doesNotMatch(page, /Myntra Label/);
 });
 
 test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {
