@@ -527,10 +527,17 @@ const EASY_SHIP = '/easyShip/2022-03-23';
 const PICKED_UP = ['PickedUp', 'Delivered', 'Damaged', 'LostInTransit', 'ReturnedToSeller', 'Undeliverable'];
 
 const SANDBOX_REAL_ORDER = 'Amazon sandbox cannot make a label for a real order. It only answers Amazon test examples, so nothing was booked. Switch Amazon to Live in Settings › Channels to make real Easy Ship labels.';
+const EASY_SHIP_ROLE_HINT = 'Add the Easy Ship role to this SP-API app in Developer Central, authorize the app again for the seller, and paste the new refresh token in Settings › Channels › Amazon. Orders can work without Easy Ship; labels cannot. Nothing was saved.';
 
 function easyShipError(what, res, sandbox = false) {
   const sandboxMiss = sandbox && res.status === 400 && /Could not match input arguments/i.test(res.text || '');
-  const err = new Error(sandboxMiss ? SANDBOX_REAL_ORDER : `Amazon Easy Ship ${what} returned ${res.status}. ${lwaDetail(res.text) || 'Nothing was saved.'}`);
+  const detail = lwaDetail(res.text);
+  const message = sandboxMiss
+    ? SANDBOX_REAL_ORDER
+    : res.status === 403
+      ? `Amazon Easy Ship ${what} returned 403.${detail ? ` ${detail}` : ''} ${EASY_SHIP_ROLE_HINT}`
+      : `Amazon Easy Ship ${what} returned ${res.status}. ${detail || 'Nothing was saved.'}`;
+  const err = new Error(message);
   err.statusCode = res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404 ? 400 : 502;
   err.terminal = err.statusCode === 400;
   return err;

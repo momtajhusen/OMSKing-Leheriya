@@ -8,49 +8,85 @@ export function packetIdOf(order) {
   return (order?.channelLines || []).find((line) => line.packetId)?.packetId || '';
 }
 
+/**
+ * Orders allowed on GET /amazon-label: Amazon Easy Ship, or Shopify API couriers
+ * (Amazon Shipping / Blue Dart / Maruti) that store a label PDF on the shipment.
+ * Myntra must never use this path — it has its own packet PDF API.
+ */
+export function isAmazonLabelOrder(order) {
+  const channel = String(order?.channel || '');
+  if (channel === 'Myntra') return false;
+  if (channel === 'Amazon') return true;
+  const courier = String(order?.courier || '');
+  return /amazon\s*shipping/i.test(courier)
+    || /^amazon-shipping$/i.test(courier)
+    || /^blue\s*dart$/i.test(courier)
+    || /shree[-\s]?maruti|^maruti$/i.test(courier);
+}
+
+function assertPdfBlob(data, what) {
+  if (!(data instanceof Blob) || data.size < 5) {
+    throw new Error(`Could not open the ${what}`);
+  }
+}
+
+/**
+ * Open a PDF blob in a fresh tab AFTER the bytes are ready.
+ * Opening about:blank first lets Chrome reuse the same tab when two prints race,
+ * so an Amazon click can show the previous Myntra PDF (and the other way around).
+ */
+async function openPdfBlob(data, filename) {
+  assertPdfBlob(data, filename || 'label');
+  const url = URL.createObjectURL(data);
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    // Popup blocked — fall back to same-tab navigation.
+    window.location.href = url;
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function blobErrorMessage(err, fallback) {
+  let message = fallback;
+  if (err?.response?.data instanceof Blob) {
+    try {
+      message = JSON.parse(await err.response.data.text())?.message || message;
+    } catch { /* keep default */ }
+  } else if (err?.message) {
+    message = err.message;
+  }
+  return message;
+}
+
 /** Opens Myntra's own shipping label or tax invoice PDF for the order's packet. */
 export async function openMyntraDocument(order, type) {
+  if (String(order?.channel || '') !== 'Myntra') {
+    throw new Error('Myntra documents are only for Myntra orders.');
+  }
   const packetId = packetIdOf(order);
   if (!packetId) throw new Error('Myntra has not created a packet for this order yet');
-  const win = window.open('', '_blank');
   try {
     const { data } = await api.get(`/integrations/myntra/packets/${encodeURIComponent(packetId)}/${type}`, {
       responseType: 'blob',
     });
-    const url = URL.createObjectURL(data);
-    if (win) win.location.href = url;
-    else window.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    await openPdfBlob(data, `myntra-${type}`);
   } catch (err) {
-    if (win) win.close();
-    let message = `Could not open the Myntra ${type}`;
-    if (err?.response?.data instanceof Blob) {
-      try {
-        message = JSON.parse(await err.response.data.text())?.message || message;
-      } catch { /* keep default */ }
-    }
-    throw new Error(message);
+    throw new Error(await blobErrorMessage(err, `Could not open the Myntra ${type}`));
   }
 }
 
-/** Opens the stored Amazon Easy Ship label PDF (reprint); Amazon is not called again. */
+/** Opens the stored Amazon Easy Ship / Amazon Shipping label PDF (reprint); Amazon is not called again. */
 export async function openAmazonLabel(order) {
-  const win = window.open('', '_blank');
+  if (!isAmazonLabelOrder(order)) {
+    throw new Error('Amazon label is only for Amazon Easy Ship or Amazon Shipping orders — not Myntra.');
+  }
+  const orderId = order.id || order.orderNo;
+  if (!orderId) throw new Error('Order id is missing for the Amazon label.');
   try {
-    const { data } = await api.get(`/orders/${encodeURIComponent(order.id)}/amazon-label`, { responseType: 'blob' });
-    const url = URL.createObjectURL(data);
-    if (win) win.location.href = url;
-    else window.location.href = url;
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const { data } = await api.get(`/orders/${encodeURIComponent(orderId)}/amazon-label`, { responseType: 'blob' });
+    await openPdfBlob(data, 'amazon-label');
   } catch (err) {
-    if (win) win.close();
-    let message = 'Could not open the Amazon label';
-    if (err?.response?.data instanceof Blob) {
-      try {
-        message = JSON.parse(await err.response.data.text())?.message || message;
-      } catch { /* keep default */ }
-    }
-    throw new Error(message);
+    throw new Error(await blobErrorMessage(err, 'Could not open the Amazon label'));
   }
 }
 

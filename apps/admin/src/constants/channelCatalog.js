@@ -32,7 +32,7 @@ export const CHANNEL_CATALOG = [
   {
     id: 'amazon',
     name: 'Amazon',
-    description: 'SP-API (not legacy MWS). Seller ID + refresh token from Seller Central. Live ping also needs LWA Client ID + Secret from the Leheriya Amazon app.',
+    description: 'SP-API (not legacy MWS). Seller ID + refresh token from Seller Central. Live ping needs LWA Client ID + Secret. Easy Ship labels need the Easy Ship role on this app — then re-authorize and paste the new refresh token.',
     fields: [
       { ...API_MODE_FIELD, hint: 'Sandbox reads Amazon’s static sandbox. Live reads the India seller API with the seller id and marketplace below.' },
       { key: 'sellerId', label: 'Seller ID', placeholder: 'A1F9…', type: 'text', required: true, hint: 'Seller Central merchant token (not the Partner Account ID)' },

@@ -287,6 +287,16 @@ test('an Amazon order shows an Easy Ship label button with a short note instead 
   assert.match(page, /openAmazonLabel\(/);
   assert.match(page, /Amazon orders use Amazon Easy Ship labels, not Delhivery/);
   assert.match(page, /to="\/shipping"/);
+  assert.match(page, /canMakeLabel/, 'Amazon/Myntra label uses same staff gate as Shopify Generate Label');
+});
+
+test('a Myntra order shows Myntra Label in the header when packet id exists, not Delhivery Generate Label', () => {
+  assert.match(page, /channelManaged && packetId/);
+  assert.match(page, /Myntra Label/);
+  assert.match(page, /runChannelDoc\('label'\)/);
+  assert.match(page, /Ship on Myntra/);
+  assert.match(page, /shipOnMarketplace/);
+  assert.match(page, /Myntra orders use Myntra’s own label PDF/);
 });
 
 test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {

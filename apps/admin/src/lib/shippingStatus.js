@@ -105,10 +105,11 @@ export function manifestPrintHtml(manifest) {
 /** Amazon label button on the order page: 'make' an Easy Ship label, 'print' the stored one, or null (not Amazon / nothing to do). */
 export function amazonLabelStep(order) {
   if (order?.channel !== 'Amazon') return null;
+  const tracking = trackingOf(order);
+  // Reprint stays available after Delivered/Returned when OMS already has an AWB.
+  if (tracking) return order.status === 'Cancelled' ? null : 'print';
   if (['Cancelled', 'Delivered', 'Returned'].includes(order.status)) return null;
   // Amazon often maps to Dispatched before OMS books Easy Ship — still offer Make label until AWB exists.
-  if (order.labelGeneratedAt && trackingOf(order)) return 'print';
-  if (trackingOf(order)) return 'print';
   return 'make';
 }
 

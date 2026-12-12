@@ -92,7 +92,11 @@ test('the Shipping page has the Label generated tab and the Amazon label, reprin
   const store = read('../stores/orderStore.js');
   assert.match(store, /api\.post\('\/orders\/labels\/amazon', \{ orderIds/);
   const lib = read('./channelOrders.js');
-  assert.match(lib, /\/orders\/\$\{encodeURIComponent\(order\.id\)\}\/amazon-label/);
+  assert.match(lib, /\/orders\/\$\{encodeURIComponent\(orderId\)\}\/amazon-label/);
+  assert.match(lib, /isAmazonLabelOrder/);
+  assert.match(lib, /window\.open\(url, '_blank', 'noopener,noreferrer'\)/, 'PDF opens after fetch so Amazon/Myntra tabs cannot race on about:blank');
+  assert.match(lib, /Myntra documents are only for Myntra orders/);
+  assert.match(lib, /not Myntra/);
 });
 
 test('an Amazon order offers Make Easy Ship label until it has one, then Amazon label; other channels get none', () => {
@@ -102,6 +106,7 @@ test('an Amazon order offers Make Easy Ship label until it has one, then Amazon 
   assert.equal(amazonLabelStep({ channel: 'Amazon', status: 'Dispatched' }), 'make', 'Dispatched without AWB still needs Easy Ship label');
   assert.equal(amazonLabelStep({ channel: 'Amazon', status: 'Cancelled' }), null);
   assert.equal(amazonLabelStep({ channel: 'Amazon', status: 'Delivered' }), null);
+  assert.equal(amazonLabelStep({ channel: 'Amazon', status: 'Delivered', awb: 'AWB9' }), 'print', 'Delivered with AWB can still reprint');
   assert.equal(amazonLabelStep({ channel: 'Shopify', status: 'Ready to Ship' }), null);
 });
 

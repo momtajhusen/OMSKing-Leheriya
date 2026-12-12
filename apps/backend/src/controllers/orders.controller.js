@@ -162,10 +162,12 @@ function bustOrderDesk(tenantId) {
 async function findMaster(tenantId, rawId) {
   const id = decodeURIComponent(String(rawId || ''));
   const bare = id.replace(/^#/, '');
+  // Prefer exact OMS orderNo so Amazon/Myntra ids never collide on a fuzzy channelOrderNo match.
+  const exact = await Order.findOne({ tenantId, orderNo: id }).setOptions({ skipTenantFilter: true });
+  if (exact) return exact;
   const order = await Order.findOne({
     tenantId,
     $or: [
-      { orderNo: id },
       { 'subOrders.id': id },
       { channelOrderNo: id },
       { channelOrderNo: `#${bare}` },
@@ -1634,6 +1636,9 @@ async function amazonLabel(req, res) {
   const tenantId = merchantTenant(req);
   const order = await findMaster(tenantId, req.params.orderId);
   if (!order) throw new HttpError(404, 'Order not found');
+  if (order.channel === 'Myntra') {
+    throw new HttpError(400, 'Myntra labels come from the Myntra packet document, not the Amazon label API.');
+  }
   const { amazonLabelPdf } = require('../services/amazonLabel.service');
   const { courierLabelPdf } = require('../services/ship.service');
   const pdf = order.channel === 'Amazon'

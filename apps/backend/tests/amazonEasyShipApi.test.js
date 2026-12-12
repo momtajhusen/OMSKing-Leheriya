@@ -146,6 +146,24 @@ test('reprint serves the stored label PDF; an order without one gets a clear 404
   assert.equal(amazonCalls, 0);
 });
 
+test('amazon-label refuses Myntra orders so a wrong click cannot return a Myntra PDF', async () => {
+  const { tenant, token } = await company('myn-guard');
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'MYN-API-GUARD',
+    channel: 'Myntra',
+    source: 'channel_api',
+    status: 'Dispatched',
+    awb: 'MYN-TRACK-1',
+    channelLines: [{ packetId: 'PKT-GUARD', trackingNumber: 'MYN-TRACK-1' }],
+    items: [{ sku: 'X', qty: 1 }],
+  });
+  const res = await api('GET', '/api/v1/orders/MYN-API-GUARD/amazon-label', { token });
+  assert.equal(res.status, 400);
+  assert.match(res.body.message, /Myntra labels come from the Myntra packet/);
+  assert.equal(amazonCalls, 0);
+});
+
 test('cancel clears the Amazon label, keeps the package id and writes an audit row', async () => {
   const { tenant, token } = await company('cancel');
   await amazonOrder(tenant._id, 'AMZ-API-C1', { awb: 'AWB-AMZ-API-C1', labelGeneratedAt: new Date(), easyShip: { packageId: 'PKG-AMZ-API-C1' } });

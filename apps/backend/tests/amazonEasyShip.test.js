@@ -234,12 +234,18 @@ test('the order page path (ship on marketplace) uses the same Easy Ship label fl
   assert.ok(shipment.labelPdf);
 });
 
-test('an order without package weight and size is refused before Amazon is called', async () => {
+test('an order without item pack size uses the company package default (or 450g fallback) and still calls Easy Ship', async () => {
+  // packageDefaults.view() always supplies FALLBACK_PACKAGE when tenant settings are empty,
+  // so missing line packs no longer refuse before Amazon — they book with the default parcel.
   const tenant = await seller();
   await amazonOrder(tenant._id, 'AMZ-ES-NOPACK', { items: [{ sku: 'UNKNOWN', qty: 1 }] });
   const mock = easyShipMock();
-  await assert.rejects(() => amazonEasyShipLabel(tenant._id, 'AMZ-ES-NOPACK', mock.deps), /weight and size/);
-  assert.equal(mock.calls.length, 0);
+  const shipment = await amazonEasyShipLabel(tenant._id, 'AMZ-ES-NOPACK', mock.deps);
+  assert.equal(shipment.awb, 'AMZ-AWB-1');
+  const slotCall = mock.calls.find((c) => c.url.includes('/timeSlot'));
+  assert.ok(slotCall);
+  assert.equal(slotCall.body.packageWeight.value, 450);
+  assert.equal(slotCall.body.packageDimensions.length, 10);
 });
 
 test('bulk makes one label per order and reports each refused order with Amazon\'s reason', async () => {
@@ -321,6 +327,11 @@ test('the label, bulk, reprint and cancel routes need the shipping permissions a
     const body = controller.slice(controller.indexOf(`async function ${fn}(`), controller.indexOf('\n}\n', controller.indexOf(`async function ${fn}(`)));
     assert.match(body, /const tenantId = merchantTenant\(req\);/, `${fn} scopes by the verified login`);
   }
+  const amazonLabelBody = controller.slice(controller.indexOf('async function amazonLabel('), controller.indexOf('\n}\n', controller.indexOf('async function amazonLabel(')));
+  assert.match(amazonLabelBody, /order\.channel === 'Myntra'/, 'amazon-label refuses Myntra so the wrong PDF cannot be served');
+  assert.match(amazonLabelBody, /Myntra packet document/);
+  const findMasterBody = controller.slice(controller.indexOf('async function findMaster('), controller.indexOf('\n}\n', controller.indexOf('async function findMaster(')));
+  assert.match(findMasterBody, /orderNo: id/, 'exact OMS orderNo is resolved before fuzzy channelOrderNo');
 });
 
 test('without apiMode live no Amazon socket opens and the label download host must be Amazon S3', async () => {
@@ -379,6 +390,28 @@ test('when Amazon sends no label PDF the AWB is still kept and the reprint says 
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'AMZ-NOPDF' });
   assert.equal(order.awb, 'AMZ-AWB-1');
   assert.ok(order.labelGeneratedAt);
+});
+
+test('Easy Ship 403 tells the user to add the Easy Ship role and saves nothing', async () => {
+  const tenant = await seller();
+  await amazonOrder(tenant._id, 'AMZ-403');
+  const denied = async (method, url) => {
+    if (String(url).includes('/auth/o2/token')) {
+      return { status: 200, text: JSON.stringify({ access_token: 'tok', expires_in: 3600 }) };
+    }
+    if (String(url).includes('/timeSlot')) {
+      return { status: 403, text: JSON.stringify({ errors: [{ code: 'Unauthorized', message: 'Access to requested resource is denied.' }] }) };
+    }
+    throw new Error(`unexpected Amazon call ${method} ${url}`);
+  };
+  await assert.rejects(
+    () => amazonEasyShipLabel(tenant._id, 'AMZ-403', { amazonCreds: creds, amazonRequest: denied }),
+    (err) => err.statusCode === 400
+      && /returned 403/.test(err.message)
+      && /Easy Ship role/.test(err.message)
+      && /Settings › Channels › Amazon/.test(err.message),
+  );
+  assert.equal(await Shipment.countDocuments({ tenantId: tenant._id, orderNo: 'AMZ-403' }), 0);
 });
 
 test('in sandbox, Amazon\'s "Could not match input arguments" reads as: sandbox cannot make a label for a real order', async () => {

@@ -253,9 +253,10 @@ export default function ShippingPage() {
   };
 
   const printAmazonLabel = async (order) => {
+    const snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
     setBusy(order.id);
     try {
-      await openAmazonLabel(order);
+      await openAmazonLabel(snap);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -264,9 +265,16 @@ export default function ShippingPage() {
   };
 
   const openChannelLabel = async (order) => {
+    const snap = {
+      id: order.id,
+      orderNo: order.orderNo,
+      channel: order.channel,
+      source: order.source,
+      channelLines: order.channelLines,
+    };
     setBusy(order.id);
     try {
-      await openMyntraDocument(order, 'label');
+      await openMyntraDocument(snap, 'label');
     } catch (err) {
       toast.error(err.message);
     } finally {
