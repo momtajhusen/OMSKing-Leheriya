@@ -10,7 +10,7 @@ export const NOTIFICATION_EVENTS = [
   {
     id: 'NOT-002',
     event: 'Vendor Order',
-    channels: { telegram: false, email: false, whatsapp: false, other: false },
+    channels: { telegram: false, email: true, whatsapp: true, other: false },
     description: 'Notify when an order is assigned to a vendor',
     isOwnerAlert: false,
   },

@@ -6,7 +6,8 @@ const { companyText, operationalEmail } = require('../lib/mailTemplates');
 
 const EVENTS = [
   { id: 'NOT-001', email: false, telegram: false, whatsapp: false, other: false },
-  { id: 'NOT-002', email: false, telegram: false, whatsapp: false, other: false },
+  // Vendor assign: WhatsApp + email on by default (Interakt / Gmail when configured).
+  { id: 'NOT-002', email: true, telegram: false, whatsapp: true, other: false },
   { id: 'NOT-003', email: false, telegram: false, whatsapp: false, other: false },
   { id: 'NOT-004', email: false, telegram: false, whatsapp: false, other: false },
   { id: 'NOT-005', email: false, telegram: false, whatsapp: false, other: false },
@@ -316,9 +317,24 @@ async function defaultWhatsapp({ token, to, text, imageUrl }) {
   return String(json.id);
 }
 
+function logNotifyAttempt({ eventKey, channel, dedupeKey, status, error, duplicate }) {
+  const line = {
+    eventKey,
+    channel,
+    dedupeKey,
+    status,
+    duplicate: Boolean(duplicate),
+  };
+  if (error) line.error = String(error).slice(0, 300);
+  console.info('[notify]', JSON.stringify(line));
+}
+
 async function claimSend(tenantId, { eventKey, dedupeKey, channel, transport, text }) {
   let row = await skip(NotificationDelivery.findOne({ tenantId, dedupeKey, channel }));
-  if (row?.sendId) return { duplicate: true, sendId: row.sendId };
+  if (row?.sendId && row.status === 'sent') {
+    logNotifyAttempt({ eventKey, channel, dedupeKey, status: 'already_sent', duplicate: true });
+    return { duplicate: true, sendId: row.sendId };
+  }
   if (!row) {
     try {
       row = await NotificationDelivery.create({
@@ -329,100 +345,138 @@ async function claimSend(tenantId, { eventKey, dedupeKey, channel, transport, te
         text: text ? String(text).slice(0, 500) : '',
         status: 'pending',
         sendId: '',
+        error: '',
       });
     } catch (err) {
       if (err?.code !== 11000) throw err;
       row = await skip(NotificationDelivery.findOne({ tenantId, dedupeKey, channel }));
-      if (row?.sendId) return { duplicate: true, sendId: row.sendId };
+      if (row?.sendId && row.status === 'sent') {
+        logNotifyAttempt({ eventKey, channel, dedupeKey, status: 'already_sent', duplicate: true });
+        return { duplicate: true, sendId: row.sendId };
+      }
     }
   }
+  row.status = 'pending';
+  row.error = '';
   try {
+    logNotifyAttempt({ eventKey, channel, dedupeKey, status: 'attempt' });
     const sendId = await transport();
     row.sendId = String(sendId || '');
     row.status = 'sent';
+    row.error = '';
     await row.save();
+    logNotifyAttempt({ eventKey, channel, dedupeKey, status: 'sent' });
     return { duplicate: false, sendId: row.sendId };
   } catch (err) {
+    const message = err?.message || 'send failed';
     row.status = 'failed';
     row.sendId = '';
+    row.error = String(message).slice(0, 500);
     await row.save();
+    logNotifyAttempt({ eventKey, channel, dedupeKey, status: 'failed', error: message });
     throw err;
   }
 }
 
 async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
-  const vendorName = String(sub?.assignedVendor || '').trim();
-  if (!vendorName) return { telegram: 'skipped', reason: 'no_vendor' };
-  const tenant = await loadTenant(tenantId);
-  const vendor = await skip(Vendor.findOne({ tenantId, nameNorm: vendorName.toLowerCase() }));
-  const events = flagsOf(tenant);
-  const token = botTokenOf(tenant);
-  const chatId = chatIdOf(vendor?.telegramGroup);
-  const detail = assignText(order, sub);
-  const text = companyText(`Vendor order ${order.orderNo}`, detail);
-  const whatsappText = vendorWhatsappCaption(order, sub);
-  const whatsappImage = vendorOrderImage(order, sub);
-  const dedupeKey = dedupeAssign(order, sub);
-  let telegram = 'skipped';
-  let reason = '';
-  if (!events['NOT-002']?.telegram) reason = 'off';
-  else if (!token) reason = 'no_bot_token';
-  else if (!chatId) reason = 'no_chat_id';
-  else {
-    try {
-      const sent = await claimSend(tenantId, {
-        eventKey: 'NOT-002',
-        dedupeKey,
-        channel: 'telegram',
-        transport: () => (deps.telegram || defaultTelegram)({ token, chatId, text }),
-      });
-      telegram = sent.duplicate ? 'already_sent' : 'sent';
-    } catch {
-      telegram = 'failed';
+  try {
+    const vendorName = String(sub?.assignedVendor || '').trim();
+    if (!vendorName) return { telegram: 'skipped', email: 'skipped', whatsapp: 'skipped', reason: 'no_vendor' };
+    const tenant = await loadTenant(tenantId);
+    const vendor = await skip(Vendor.findOne({ tenantId, nameNorm: vendorName.toLowerCase() }));
+    const events = flagsOf(tenant);
+    const token = botTokenOf(tenant);
+    const chatId = chatIdOf(vendor?.telegramGroup);
+    const detail = assignText(order, sub);
+    const text = companyText(`Vendor order ${order.orderNo}`, detail);
+    const whatsappText = vendorWhatsappCaption(order, sub);
+    const whatsappImage = vendorOrderImage(order, sub);
+    const dedupeKey = dedupeAssign(order, sub);
+    let telegram = 'skipped';
+    let reason = '';
+    if (!events['NOT-002']?.telegram) reason = 'off';
+    else if (!token) reason = 'no_bot_token';
+    else if (!chatId) reason = 'no_chat_id';
+    else {
+      try {
+        const sent = await claimSend(tenantId, {
+          eventKey: 'NOT-002',
+          dedupeKey,
+          channel: 'telegram',
+          transport: () => (deps.telegram || defaultTelegram)({ token, chatId, text }),
+        });
+        telegram = sent.duplicate ? 'already_sent' : 'sent';
+      } catch {
+        telegram = 'failed';
+      }
     }
-  }
-  const mailer = deps.mailer || defaultMail;
-  if (events['NOT-002']?.email && vendor?.email) {
-    await sendEmailOnce(tenantId, {
-      eventKey: 'vendor.assigned',
-      dedupeKey: `${dedupeKey}:vendor-email`,
-      to: vendor.email,
-      subject: `Vendor order ${order.orderNo}`,
-      text: detail,
-      mailer,
-    });
-  }
-  if (events['NOT-009']?.email && emailRecipient(tenant)) {
-    await sendEmailOnce(tenantId, {
-      eventKey: 'vendor.assigned.owner',
-      dedupeKey: `${dedupeKey}:owner-email`,
-      to: emailRecipient(tenant),
-      subject: `Vendor assigned ${order.orderNo}`,
-      text: detail,
-      mailer,
-    });
-  }
-  const phone = String(vendor?.phone || '').replace(/\D/g, '');
-  if (events['NOT-002']?.whatsapp) {
-    await notifyEventWhatsapp(tenantId, 'NOT-002', {
-      dedupeKey: `${dedupeKey}:vendor-wa`,
+    const mailer = deps.mailer || defaultMail;
+    let email = 'skipped';
+    if (!events['NOT-002']?.email) email = 'skipped';
+    else if (!vendor?.email) email = 'skipped';
+    else {
+      const mail = await sendEmailOnce(tenantId, {
+        eventKey: 'NOT-002',
+        dedupeKey: `${dedupeKey}:vendor-email`,
+        to: vendor.email,
+        subject: `Vendor order ${order.orderNo}`,
+        text: detail,
+        mailer,
+      });
+      email = mail.email;
+    }
+    if (events['NOT-009']?.email && emailRecipient(tenant)) {
+      await sendEmailOnce(tenantId, {
+        eventKey: 'vendor.assigned.owner',
+        dedupeKey: `${dedupeKey}:owner-email`,
+        to: emailRecipient(tenant),
+        subject: `Vendor assigned ${order.orderNo}`,
+        text: detail,
+        mailer,
+      });
+    }
+    const phone = String(vendor?.phone || '').replace(/\D/g, '');
+    let whatsapp = 'skipped';
+    if (!events['NOT-002']?.whatsapp) whatsapp = 'skipped';
+    else if (!phone) whatsapp = 'skipped';
+    else {
+      const wa = await notifyEventWhatsapp(tenantId, 'NOT-002', {
+        dedupeKey: `${dedupeKey}:vendor-wa`,
+        text: whatsappText,
+        imageUrl: whatsappImage,
+        to: phone,
+        direct: true,
+      }, deps);
+      whatsapp = wa.whatsapp;
+    }
+    await notifyEventInApp(tenantId, 'NOT-002', { dedupeKey, text });
+    const ownerWhatsapp = await notifyEventWhatsapp(tenantId, 'NOT-009', {
+      dedupeKey: `${dedupeKey}:owner-wa`,
       text: whatsappText,
-      imageUrl: whatsappImage,
-      to: phone,
-      direct: true,
     }, deps);
+    const ownerTelegram = await notifyEventTelegram(tenantId, 'NOT-009', {
+      dedupeKey: `${dedupeKey}:owner-tg`,
+      text,
+    }, deps);
+    await notifyEventInApp(tenantId, 'NOT-009', { dedupeKey: `${dedupeKey}:owner`, text });
+    return {
+      telegram,
+      reason,
+      email,
+      whatsapp,
+      ownerWhatsapp: ownerWhatsapp.whatsapp,
+      ownerTelegram: ownerTelegram.telegram,
+    };
+  } catch (err) {
+    logNotifyAttempt({
+      eventKey: 'NOT-002',
+      channel: 'assign',
+      dedupeKey: dedupeAssign(order, sub),
+      status: 'failed',
+      error: err?.message || 'notifyVendorAssigned failed',
+    });
+    return { telegram: 'failed', email: 'failed', whatsapp: 'failed', reason: 'error' };
   }
-  await notifyEventInApp(tenantId, 'NOT-002', { dedupeKey, text });
-  const whatsapp = await notifyEventWhatsapp(tenantId, 'NOT-009', {
-    dedupeKey: `${dedupeKey}:owner-wa`,
-    text: whatsappText,
-  }, deps);
-  const ownerTelegram = await notifyEventTelegram(tenantId, 'NOT-009', {
-    dedupeKey: `${dedupeKey}:owner-tg`,
-    text,
-  }, deps);
-  await notifyEventInApp(tenantId, 'NOT-009', { dedupeKey: `${dedupeKey}:owner`, text });
-  return { telegram, reason, whatsapp: whatsapp.whatsapp, ownerTelegram: ownerTelegram.telegram };
 }
 
 async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text, mailer }) {

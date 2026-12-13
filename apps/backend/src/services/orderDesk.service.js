@@ -35,7 +35,8 @@ function take(pool, id, qty) {
 
 /**
  * Desk view of one open order. Oldest orders consume WH-001 first.
- * Offline stock packs at WH-001. Virtual stock and out-of-stock lines go to a vendor.
+ * Offline stock packs at WH-001. Shopify virtual / out-of-stock lines go to a vendor.
+ * Myntra and Amazon pack only at WH-001 (never Virtual / vendor) — WH-002 is Shopify-only.
  * An unmapped line is Unfulfillable and does not take stock.
  */
 function routeOrder(order, physical, virtual, channelPools) {
@@ -44,6 +45,8 @@ function routeOrder(order, physical, virtual, channelPools) {
   if (!OPEN.has(order.status)) return base;
 
   const shopify = order.channel === 'Shopify';
+  // Marketplace courier channels: WH-001 only (domain rules). Never invent a vendor/Virtual line.
+  const marketplace = order.channel === 'Myntra' || order.channel === 'Amazon';
   const assignedBySku = {};
   (order.subOrders || []).forEach((sub) => {
     if (!sub.assignedVendor) return;
@@ -56,8 +59,8 @@ function routeOrder(order, physical, virtual, channelPools) {
   let unmapped = false;
   const items = (order.items || []).map((item) => {
     const qty = Math.max(1, Number(item.qty) || 1);
-    const assigned = Math.min(qty, assignedBySku[item.sku] || 0);
-    assignedBySku[item.sku] = Math.max(0, (assignedBySku[item.sku] || 0) - assigned);
+    const assigned = marketplace ? 0 : Math.min(qty, assignedBySku[item.sku] || 0);
+    if (!marketplace) assignedBySku[item.sku] = Math.max(0, (assignedBySku[item.sku] || 0) - assigned);
     const id = item.masterSkuId ? String(item.masterSkuId) : '';
     if (!id) {
       unmapped = true;
@@ -76,6 +79,13 @@ function routeOrder(order, physical, virtual, channelPools) {
     if (shopify && rest > 0) {
       virt = take(virtual, id, rest);
       rest -= virt;
+    }
+    if (marketplace) {
+      // Still pack Offline at WH-001 even when OMS ATS is short — do not flip to Virtual.
+      outOfStock += rest;
+      offlineUnits += offline + rest;
+      rest = 0;
+      return { ...item, fulfilmentSource: 'Offline', mappingFailed: false };
     }
     offlineUnits += offline;
     vendorUnits += assigned + virt + rest;
@@ -98,6 +108,7 @@ function routeOrder(order, physical, virtual, channelPools) {
 
   let offlineRemain = offlineUnits;
   const subOrders = (order.subOrders || []).map((sub) => {
+    if (marketplace) return { ...sub, fulfilmentSource: 'Offline' };
     if (sub.assignedVendor) return { ...sub, fulfilmentSource: 'Virtual' };
     if (offlineRemain > 0) {
       offlineRemain -= Math.max(1, Number(sub.qty) || 1);
@@ -107,14 +118,16 @@ function routeOrder(order, physical, virtual, channelPools) {
   });
 
   let fulfilmentSource = 'Offline';
-  if (offlineUnits && vendorUnits) fulfilmentSource = 'Mixed';
-  else if (vendorUnits) fulfilmentSource = 'Virtual';
+  if (!marketplace && offlineUnits && vendorUnits) fulfilmentSource = 'Mixed';
+  else if (!marketplace && vendorUnits) fulfilmentSource = 'Virtual';
 
   let routeNote = 'WH-001 pack';
   if (fulfilmentSource === 'Mixed') {
     routeNote = outOfStock ? 'Split: WH-001 pack and vendor (out of stock).' : 'Split: WH-001 pack and virtual vendor line.';
   } else if (fulfilmentSource === 'Virtual') {
     routeNote = outOfStock ? 'Out of stock at WH-001. Vendor line.' : 'Virtual stock. Vendor line.';
+  } else if (marketplace && outOfStock) {
+    routeNote = 'Out of stock at WH-001. Pack at WH-001.';
   }
 
   return { ...base, items, subOrders, fulfilmentSource, routeNote };

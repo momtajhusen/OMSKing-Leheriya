@@ -14,7 +14,8 @@ const DEFAULT_LOOKBACK_DAYS = 30;
 const STATUS_MAP = {
   Q: 'New',
   RFR: 'New',
-  WP: 'Processing',
+  // WP = waiting to pack — same desk tab as Shopify unfulfilled (New), not Processing.
+  WP: 'New',
   PK: 'Ready to Ship',
   SH: 'Dispatched',
   S: 'Dispatched',

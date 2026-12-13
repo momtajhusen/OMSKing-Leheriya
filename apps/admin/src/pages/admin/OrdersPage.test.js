@@ -104,6 +104,15 @@ test('Orders soft refresh is only for list reload — Syncing does not cover the
   assert.doesNotMatch(page, /SoftRefresh show=\{refreshing \|\| syncing\}/);
 });
 
+test('channel and status filter hard-load so stale Shopify rows do not linger on Myntra', () => {
+  const load = page.slice(page.indexOf('const loadOrders'), page.indexOf('Background channel pull'));
+  assert.match(load, /const useSoft = soft === true/);
+  assert.match(load, /setOrderList\(\[\]\)/);
+  assert.doesNotMatch(load, /soft: orderList\.length > 0/);
+  assert.match(load, /loadOrders\(page\);/);
+  assert.match(page, /await loadOrders\(page, \{ soft: true \}\)/);
+});
+
 test('Orders auto channel pull is silent, deferred and throttled so open stays interactive', () => {
   const mount = page.slice(page.indexOf('Background channel pull'), page.indexOf('Fresh visit'));
   assert.match(mount, /orders-auto-pull-at/);

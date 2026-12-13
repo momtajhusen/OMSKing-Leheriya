@@ -240,7 +240,8 @@ test('PDF bytes are unwrapped from the multipart label envelope', () => {
 test('status mapping and Myntra date parsing', () => {
   assert.equal(orderStatus([{ status: 'IC' }, { status: 'IC' }]), 'Cancelled');
   assert.equal(orderStatus([{ status: 'IC' }, { status: 'SH' }]), 'Dispatched');
-  assert.equal(orderStatus([{ status: 'WP' }, { status: 'SH' }]), 'Processing');
+  assert.equal(orderStatus([{ status: 'WP' }]), 'New');
+  assert.equal(orderStatus([{ status: 'WP' }, { status: 'SH' }]), 'New');
   assert.equal(orderStatus([{ status: 'PK' }]), 'Ready to Ship');
   assert.equal(orderStatus([{ status: 'S' }, { status: 'C' }]), 'Dispatched');
   assert.equal(orderStatus([{ status: 'C' }]), 'Delivered');
@@ -347,6 +348,7 @@ test('order pull is idempotent and turns Myntra SKUs into masters', async () => 
 
   const rows = await Order.find({ tenantId: tenant._id }).setOptions({ skipTenantFilter: true }).lean();
   assert.equal(rows.length, 3);
+  assert.equal(rows.find((r) => r.orderNo === 'MYN-101').status, 'New');
   const multi = rows.find((r) => r.orderNo === 'MYN-103');
   assert.equal(multi.items.length, 2);
   assert.equal(multi.status, 'Dispatched');
@@ -410,6 +412,7 @@ test('storefront push: token auth, idempotent create order, Myntra response code
   }
   const rows = await Order.find({ tenantId: tenant._id }).setOptions({ skipTenantFilter: true }).lean();
   assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, 'New');
   assert.equal(rows[0].channelLines[0].sellerOrderId, 'S-777');
   const event = await WebhookEvent.findOne({ tenantId: tenant._id, externalEventId: 'order:S-777' })
     .setOptions({ skipTenantFilter: true }).lean();

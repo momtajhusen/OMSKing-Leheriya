@@ -9,6 +9,8 @@ const notificationDeliverySchema = new mongoose.Schema({
   text: { type: String, default: '' },
   sendId: { type: String, default: '' },
   status: { type: String, enum: ['pending', 'sent', 'failed'], default: 'pending' },
+  /** Last transport error (no secrets). Cleared on a successful retry. */
+  error: { type: String, default: '' },
 }, { timestamps: true, collection: 'notification_deliveries' });
 
 notificationDeliverySchema.index({ tenantId: 1, dedupeKey: 1, channel: 1 }, { unique: true });

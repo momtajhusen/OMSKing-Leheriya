@@ -445,11 +445,15 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   };
   try {
     const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
-    assert.equal(note.whatsapp, 'skipped');
+    assert.equal(note.whatsapp, 'sent');
+    const again = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
+    assert.equal(again.whatsapp, 'already_sent');
   } finally {
     global.fetch = original;
   }
-  const message = calls.find((call) => call.url === 'https://api.interakt.ai/v1/public/message/');
+  const messages = calls.filter((call) => call.url === 'https://api.interakt.ai/v1/public/message/');
+  assert.equal(messages.length, 1, 'repeat assign must not send WhatsApp again');
+  const message = messages[0];
   assert.ok(message);
   assert.equal(message.auth, `Basic ${secret}`);
   const body = JSON.parse(message.body);
@@ -460,4 +464,59 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   assert.match(body.data.message, /🛒 Order ID: #70905-1/);
   assert.match(body.data.message, /📅 Order Date: 05-12-2026/);
   assert.equal(calls.some((call) => String(call.body || '').includes(COMPANY_WA)), false);
+});
+
+test('NOT-002 defaults to WhatsApp + email on; failed notify still leaves assignment usable', async () => {
+  const tenant = await Tenant.create({
+    name: 'Default NOT-002',
+    slug: `not002-${Date.now()}`,
+    kind: 'merchant',
+  });
+  const { publicSettings } = require('../src/services/notify.service');
+  const settings = publicSettings(tenant);
+  const not002 = settings.events.find((row) => row.id === 'NOT-002');
+  assert.equal(not002.email, true);
+  assert.equal(not002.whatsapp, true);
+  assert.equal(not002.telegram, false);
+
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'LEH TEST',
+    nameNorm: 'leh test',
+    phone: '919876543210',
+    email: 'leh.test@example.com',
+  });
+  await saveNotificationSettings(tenant._id, {
+    whatsappToken: 'wa-token',
+    whatsappTo: COMPANY_WA,
+    gmailUser: COMPANY_MAIL,
+    gmailAppPassword: GMAIL_PASS,
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-LEHTEST',
+    channelOrderNo: '71071-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    items: [{ name: 'Ma2', sku: 'LEH-Ma2', qty: 1 }],
+    subOrders: [{
+      id: '71071-LEH-1', index: 1, sku: 'LEH-Ma2', qty: 1, assignedVendor: 'LEH TEST',
+    }],
+  });
+  const transport = capture();
+  transport.deps.whatsapp = async () => { throw new Error('Interakt 401'); };
+  transport.deps.mailer = async () => { throw new Error('SMTP failed'); };
+
+  const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0], transport.deps);
+  assert.equal(note.whatsapp, 'failed');
+  assert.equal(note.email, 'failed');
+  assert.equal(order.subOrders[0].assignedVendor, 'LEH TEST', 'notify failure must not clear the assign');
+
+  const failed = await NotificationDelivery.find({
+    tenantId: tenant._id,
+    eventKey: 'NOT-002',
+    status: 'failed',
+  }).setOptions({ skipTenantFilter: true }).lean();
+  assert.ok(failed.length >= 1);
+  assert.ok(failed.every((row) => String(row.error || '').length > 0));
 });

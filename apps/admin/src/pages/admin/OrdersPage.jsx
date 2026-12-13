@@ -230,9 +230,13 @@ export default function OrdersPage() {
   }, [searchQuery]);
 
   const loadOrders = async (nextPage = page, { soft } = {}) => {
-    const useSoft = soft || orderList.length > 0;
+    // Soft only when callers opt in (silent auto-pull). Filter/channel clicks hard-load so stale rows do not linger.
+    const useSoft = soft === true;
     if (useSoft) setRefreshing(true);
-    else setLoading(true);
+    else {
+      setLoading(true);
+      setOrderList([]);
+    }
     try {
       const { data } = await api.get('/orders', {
         params: {
@@ -271,7 +275,7 @@ export default function OrdersPage() {
   useEffect(() => {
     // Wait for channel list once so we do not fetch unfiltered then re-fetch filtered (double load).
     if (!connected.loaded) return;
-    loadOrders(page, { soft: orderList.length > 0 });
+    loadOrders(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, activeTab, channelFilter, paymentFilter, sourceFilter, readyFilter, parcelFilter, dateFrom, dateTo, query, connectedKey]);
 

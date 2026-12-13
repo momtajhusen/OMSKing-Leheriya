@@ -450,10 +450,11 @@ async function withAssignNotices(tenantId, dto) {
   const NotificationDelivery = require('../models/NotificationDelivery');
   const prefix = `vendor.assigned:${dto.id}:`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const rows = await NotificationDelivery.find({ tenantId, dedupeKey: new RegExp(`^${prefix}`) })
-    .select('dedupeKey status').setOptions({ skipTenantFilter: true }).lean();
+    .select('dedupeKey status error').setOptions({ skipTenantFilter: true }).lean();
   const noticeOf = (sub) => {
     const vendorKey = String(sub.assignedVendor || '').trim().toLowerCase();
-    const mine = rows.filter((row) => row.dedupeKey === `vendor.assigned:${dto.id}:${sub.id}:${vendorKey}`);
+    const keyPrefix = `vendor.assigned:${dto.id}:${sub.id}:${vendorKey}`;
+    const mine = rows.filter((row) => String(row.dedupeKey || '').startsWith(keyPrefix));
     if (mine.some((row) => row.status === 'sent')) return 'sent';
     if (mine.some((row) => row.status === 'failed')) return 'failed';
     return '';
@@ -973,9 +974,14 @@ async function assignSubOrder(req, res) {
   await order.save();
   let telegram = '';
   if (vendorName) {
-    const { notifyVendorAssigned } = require('../services/notify.service');
-    const note = await notifyVendorAssigned(tenantId, order, sub);
-    telegram = note.reason || note.telegram;
+    try {
+      const { notifyVendorAssigned } = require('../services/notify.service');
+      const note = await notifyVendorAssigned(tenantId, order, sub);
+      telegram = note.reason || note.telegram;
+    } catch {
+      // Assignment is already saved — notify failure must not undo it.
+      telegram = 'failed';
+    }
   }
   return successResponse(res, await decorateOne(tenantId, order), 'Sub-order assigned', 200, telegram ? { telegram } : null);
 }
