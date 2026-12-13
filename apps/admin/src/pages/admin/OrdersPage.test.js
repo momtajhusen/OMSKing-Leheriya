@@ -142,3 +142,14 @@ test('orders get an Order ready badge and can be filtered by Order ready and ven
   assert.match(page, /<option value="Delivered">Delivered by vendor<\/option>/);
   assert.match(page, /setReadyFilter\('all'\); setParcelFilter\('all'\);/);
 });
+
+test('list Label+Inv opens the same courier pick as order details, never silent Delhivery', () => {
+  assert.match(page, /onClick=\{\(\) => openLabelInvoice\(order\)\}/);
+  assert.match(page, /api\.get\(`\/orders\/\$\{encodeURIComponent\(order\.id\)\}\/courier-rates`\)/);
+  assert.match(page, /Select courier/);
+  assert.match(page, /courierChoice\(labelCouriers, courierCode\)/);
+  assert.match(page, /labelRequest\(picked, labelAwb\)/);
+  assert.match(page, /generateLabelInvoice\(labelFor\.id, request\.body\)/);
+  assert.match(page, /Generate Label & Invoice/);
+  assert.doesNotMatch(page, /courier: 'delhivery'/);
+});

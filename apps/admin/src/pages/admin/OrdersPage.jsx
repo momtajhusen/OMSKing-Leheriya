@@ -36,6 +36,7 @@ import { channelFromSearch } from '../../lib/ordersChannelLink';
 import { searchFromParams } from '../../lib/headerSearch';
 import { menuPosition, statusOptions, statusParam, selectedStatuses } from '../../lib/statusFilter';
 import { toggleId, togglePage, packableIds, labelableIds } from '../../lib/bulkOrderActions';
+import { courierChoice, courierOptionText, rateNote, labelRequest } from '../../lib/shippingStatus';
 
 const STATUS_TABS = [
   { id: 'Unfulfillable', label: 'Unfulfillable' },
@@ -188,6 +189,12 @@ export default function OrdersPage() {
   const [reverseReason, setReverseReason] = useState('Customer reverse pickup');
   const [reverseCourier, setReverseCourier] = useState('Delhivery');
   const [reverseAwb, setReverseAwb] = useState('');
+  const [labelFor, setLabelFor] = useState(null);
+  const [courierCode, setCourierCode] = useState('');
+  const [labelAwb, setLabelAwb] = useState('');
+  const [labelCouriers, setLabelCouriers] = useState([]);
+  const [labelPackage, setLabelPackage] = useState(null);
+  const [labelBusy, setLabelBusy] = useState(false);
   const [activeTab, setActiveTab] = useState('all');
   const [searchParams] = useSearchParams();
   const [channelFilter, setChannelFilter] = useState(() => channelFromSearch(searchParams));
@@ -378,6 +385,19 @@ export default function OrdersPage() {
     saveOrdersListScroll();
     navigate(`/orders/${encodeURIComponent(order.id)}`);
   };
+
+  const openLabelInvoice = (order) => {
+    setLabelFor(order);
+    setCourierCode('');
+    setLabelAwb('');
+    setLabelCouriers([]);
+    setLabelPackage(null);
+    api.get(`/orders/${encodeURIComponent(order.id)}/courier-rates`)
+      .then(({ data }) => { setLabelCouriers(data.data?.couriers || []); setLabelPackage(data.data?.package || null); })
+      .catch(() => setLabelCouriers([]));
+  };
+
+  const { list: courierList, picked } = courierChoice(labelCouriers, courierCode);
 
   const pageIds = filteredOrders.map((order) => order.id);
   const allPageTicked = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
@@ -713,11 +733,7 @@ export default function OrdersPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={async () => {
-                              const next = await generateLabelInvoice(order.id, order.awb ? {} : { courier: 'delhivery' });
-                              if (next?.error) toast.error(next.error);
-                              else toast.success('Label + Invoice (4×6) opened');
-                            }}
+                            onClick={() => openLabelInvoice(order)}
                           >
                             <Printer className="w-3 h-3 mr-1" />
                             Label+Inv
@@ -883,6 +899,77 @@ export default function OrdersPage() {
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(labelFor)}
+        onOpenChange={(open) => { if (!open) setLabelFor(null); }}
+        title="Generate Label & Invoice"
+        description="Same booking dialog as Generate Label. Pick a courier, then Label + Invoice opens as two 4×6 pages."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setLabelFor(null)}>Cancel</Button>
+            <Button
+              disabled={!picked?.code || labelBusy}
+              onClick={async () => {
+                if (labelBusy || !labelFor) return;
+                if (!picked?.code) { toast.error('Choose a courier'); return; }
+                const request = labelRequest(picked, labelAwb);
+                if (request.error) { toast.error(request.error); return; }
+                setLabelBusy(true);
+                const next = await generateLabelInvoice(labelFor.id, request.body);
+                setLabelBusy(false);
+                if (next?.error) { toast.error(next.error); return; }
+                setLabelFor(null);
+                if (next?.shopifyWarning) {
+                  toast.error(next.shopifyWarning);
+                  toast.success(`AWB ${next.awb || ''} saved · ${next.status}. Fix Shopify tracking, then Generate Label again.`);
+                  await loadOrders(page);
+                  return;
+                }
+                toast.success('Label + Invoice (4×6) opened');
+                await loadOrders(page);
+              }}
+            >
+              {labelBusy ? 'Booking…' : (picked ? `Book ${picked.name} + Invoice` : 'Book + Invoice')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <label className="block text-sm font-medium">
+            Courier
+            <Select className="mt-1" value={courierCode} onChange={(event) => { setCourierCode(event.target.value); setLabelAwb(''); }}>
+              <option value="">Select courier…</option>
+              {courierList.map((courier) => (
+                <option key={courier.code} value={courier.code}>{courierOptionText(courier)}</option>
+              ))}
+            </Select>
+          </label>
+          {picked ? (
+            <>
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{rateNote(picked, labelPackage)}</p>
+              {!picked.api && (
+                <label className="block text-sm font-medium">
+                  {picked.name} AWB
+                  <Input className="mt-1" value={labelAwb} onChange={(event) => setLabelAwb(event.target.value)} placeholder={`AWB from the ${picked.name} portal`} />
+                </label>
+              )}
+              <p className="text-sm text-muted-foreground">
+                {picked.api
+                  ? `${picked.name} is booked by API from WH-001 and the label is saved. The tracking number is sent to Shopify.`
+                  : `Book the shipment on the ${picked.name} portal, then enter its AWB here. The tracking number is sent to Shopify. Couriers are enabled in Settings › Couriers.`}
+              </p>
+              {labelFor?.awb && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  This order already has {labelFor.courier || 'a courier'} AWB {labelFor.awb}. Picking a different courier needs Cancel Label first.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Select which courier to book. Delhivery is not assumed.</p>
+          )}
+        </div>
       </Modal>
 
       <Modal
