@@ -846,13 +846,28 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
   }
 
   // Clear Shopify fulfillment by stored id, or look up live fulfillments on the order.
+  // A fulfillment created by another app (other courier) cannot be cancelled by this client.
+  let shopifyWarning = '';
   const shopCreds = deps.shopifyCreds || await require('./shopifyAuth.service').shopifyCreds(tenantId);
   if (shopify.hasShopifyAuth(shopCreds)) {
-    await shopify.cancelOrderFulfillments(shopCreds, {
-      fulfillmentId: shipment.shopifyFulfillmentId || '',
-      orderId: order.externalOrderId || order.orderNo,
-      request: deps.shopifyRequest,
-    });
+    try {
+      const shopResult = await shopify.cancelOrderFulfillments(shopCreds, {
+        fulfillmentId: shipment.shopifyFulfillmentId || '',
+        orderId: order.externalOrderId || order.orderNo,
+        request: deps.shopifyRequest,
+      });
+      if ((shopResult.skipped || []).length && !(shopResult.canceled || []).length) {
+        shopifyWarning = 'OMSKing label cancelled. Shopify was left fulfilled because another app owns that fulfillment (often a different courier). Unfulfill it in Shopify if you still need to.';
+      } else if ((shopResult.skipped || []).length) {
+        shopifyWarning = 'OMSKing label cancelled. Some Shopify fulfillments were left as-is because another app owns them.';
+      }
+    } catch (err) {
+      if (err.foreignFulfillment || /does not have access to the fulfillment/i.test(String(err.message || ''))) {
+        shopifyWarning = 'OMSKing label cancelled. Shopify was left fulfilled because another app owns that fulfillment (often a different courier). Unfulfill it in Shopify if you still need to.';
+      } else {
+        throw err;
+      }
+    }
   }
 
   if (shipment._id) {
@@ -881,6 +896,16 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
     if (releaseReserve) await releaseHeld(tenantId, order);
   }
 
+  const manifestNo = String(order.manifestNo || '').trim();
+  if (manifestNo) {
+    const HandoverManifest = require('../models/HandoverManifest');
+    const manifest = await skip(HandoverManifest.findOne({ tenantId, manifestNo }));
+    if (manifest) {
+      manifest.rows = (manifest.rows || []).filter((row) => row.orderNo !== order.orderNo);
+      await manifest.save();
+    }
+  }
+
   order.awb = '';
   order.courier = '';
   order.labelGeneratedAt = null;
@@ -891,7 +916,13 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
   // Back to Ready to Ship so ops can rebook — never leave Dispatched after a successful cancel.
   if (!['Cancelled', 'Delivered'].includes(order.status)) order.status = 'Ready to Ship';
   await order.save();
-  return shipment._id ? shipment : { awb: orderAwb, courier: code, status: 'cancelled' };
+  const out = shipment._id ? (typeof shipment.toObject === 'function' ? shipment.toObject() : shipment) : {
+    awb: orderAwb,
+    courier: code,
+    status: 'cancelled',
+  };
+  if (shopifyWarning) out.shopifyWarning = shopifyWarning;
+  return out;
 }
 
 async function releaseHeld(tenantId, order) {

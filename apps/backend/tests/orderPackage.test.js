@@ -105,6 +105,22 @@ test('PATCH /orders/:id/package sets whole-parcel weight for the courier, not pe
   assert.ok(audit);
 });
 
+test('PATCH /orders/:id/package still works after a label until courier pickup', async () => {
+  const { tenantId, token } = await merchant('parcel-awb');
+  await order(tenantId, 'SHP-P-AWB', { awb: 'AWB-1' });
+  const res = await api('PATCH', '/api/v1/orders/SHP-P-AWB/package', {
+    token,
+    json: { weightKg: 0.5, lengthCm: 12, breadthCm: 10, heightCm: 8 },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  await order(tenantId, 'SHP-P-PICKED', { awb: 'AWB-2', pickedUpAt: new Date() });
+  const blocked = await api('PATCH', '/api/v1/orders/SHP-P-PICKED/package', {
+    token,
+    json: { weightKg: 0.5, lengthCm: 12, breadthCm: 10, heightCm: 8 },
+  });
+  assert.equal(blocked.status, 400);
+});
+
 test('PATCH /orders/:id/items/:index/package edits one line, audits it, feeds the courier and can be reset', async () => {
   const { tenantId, token } = await merchant('edit');
   await order(tenantId, 'SHP-P-2');

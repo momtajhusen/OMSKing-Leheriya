@@ -1,7 +1,13 @@
 import api from './api';
 
-export function isChannelManaged(order) {
+export function isMyntraChannel(order) {
   return order?.channel === 'Myntra' && ['channel_api', 'channel_push'].includes(order?.source);
+}
+
+/** True only when this Myntra order actually ships on Myntra logistics (packet / Myntra courier). */
+export function isChannelManaged(order) {
+  if (!isMyntraChannel(order)) return false;
+  return Boolean(packetIdOf(order)) || /myntra/i.test(String(order?.courier || ''));
 }
 
 export function packetIdOf(order) {

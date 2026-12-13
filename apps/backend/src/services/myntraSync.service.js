@@ -157,14 +157,55 @@ async function masterNamesFor(tenantId, skus) {
  * Builds the OMS order shape from one or more Myntra seller-order payloads
  * (GET /partner/v4/order/:sellerOrderId or the create-order push) that share a Myntra orderId.
  */
-/** Myntra MNOW / hyperlocal: courier SFX_HL or AWB like MYSFXHL… */
-function isMyntraHyperlocal({ awb, courier, channelLines } = {}) {
+const TIGHT_SLA_MS = 4 * 60 * 60 * 1000;
+
+function asTime(value) {
+  if (!value) return NaN;
+  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : NaN;
+}
+
+function tightMyntraSla({ channelLines, orderDate } = {}) {
+  const created = asTime(orderDate);
+  if (!Number.isFinite(created)) return false;
+  const times = (channelLines || []).flatMap((line) => [line.packByTime, line.shipByTime])
+    .map(asTime)
+    .filter(Number.isFinite);
+  if (!times.length) return false;
+  const delta = Math.min(...times) - created;
+  return delta >= -60 * 60 * 1000 && delta <= TIGHT_SLA_MS;
+}
+
+function hyperlocalHints(details = []) {
+  return details.flatMap((detail) => [
+    detail.courierCode,
+    detail.courierPartner,
+    detail.logisticsPartner,
+    detail.deliveryType,
+    detail.shippingMethod,
+    detail.fulfillmentType,
+    detail.orderType,
+    detail.promiseType,
+    detail.serviceType,
+    ...(detail.orderLineEntries || []).flatMap((line) => [
+      line.courierCode,
+      line.deliveryType,
+      line.shippingMethod,
+      line.fulfillmentType,
+    ]),
+  ]);
+}
+
+/** Myntra MNOW / hyperlocal: SFX_HL AWB, payload hints, or a same-hour pack SLA. */
+function isMyntraHyperlocal({ awb, courier, channelLines, orderDate, details } = {}) {
   const blob = [
     awb,
     courier,
+    ...hyperlocalHints(details),
     ...(channelLines || []).flatMap((line) => [line.trackingNumber, line.courierCode]),
   ].filter(Boolean).join(' ');
-  return /SFX_?HL|HYPERLOCAL|MNOW/i.test(blob);
+  if (/SFX_?HL|HYPERLOCAL|MNOW/i.test(blob)) return true;
+  return tightMyntraSla({ channelLines, orderDate });
 }
 
 function mapMyntraOrder(orderId, details, masters = new Map()) {
@@ -217,7 +258,13 @@ function mapMyntraOrder(orderId, details, masters = new Map()) {
   const city = [head.city, head.stateName || head.state, head.zipcode].filter(Boolean).join(', ');
   const status = orderStatus(channelLines);
   const courier = tracking ? (courierCode || 'Myntra Logistics') : '';
-  const hyperlocal = isMyntraHyperlocal({ awb: tracking, courier: courierCode || courier, channelLines });
+  const hyperlocal = isMyntraHyperlocal({
+    awb: tracking,
+    courier: courierCode || courier,
+    channelLines,
+    orderDate: createdOn,
+    details,
+  });
 
   return {
     orderNo: `MYN-${orderId}`,

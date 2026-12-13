@@ -735,7 +735,7 @@ async function cancelLabel(req, res) {
   }
   const { cancelShopifyLabel } = require('../services/ship.service');
   const courierName = String(order.courier || 'Courier').trim() || 'Courier';
-  await cancelShopifyLabel(tenantId, order.orderNo, { releaseReserve: false });
+  const cancelledShip = await cancelShopifyLabel(tenantId, order.orderNo, { releaseReserve: false });
   const cancelled = await findMaster(tenantId, order.orderNo);
   await recordFromReq(req, {
     tenantId,
@@ -746,7 +746,9 @@ async function cancelLabel(req, res) {
     before,
     after: { status: cancelled.status, awb: '' },
   });
-  return successResponse(res, await decorateOne(tenantId, cancelled), `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. Status is Ready to Ship. The stock reserve stays until the order itself is cancelled.`);
+  const message = cancelledShip.shopifyWarning
+    || `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. Status is Ready to Ship. The stock reserve stays until the order itself is cancelled.`;
+  return successResponse(res, await decorateOne(tenantId, cancelled), message);
 }
 
 async function markPaid(req, res) {
@@ -837,9 +839,16 @@ async function generateInvoice(req, res) {
         throw new HttpError(400, 'Customer GSTIN is not valid. It has 15 characters, like 07AAQCP4784P1ZB.');
       }
       order.customerGstin = asked;
-      order.invoiceSnapshot = { ...frozen, order: { ...frozen.order, customerGstin: asked } };
-      order.markModified('invoiceSnapshot');
     }
+    // Name typos: refresh billed-to name/phone from the live order; amounts and GST state stay frozen.
+    const billed = {
+      customer: order.customer,
+      phone: order.phone,
+      email: order.email,
+      customerGstin: order.customerGstin,
+    };
+    order.invoiceSnapshot = { ...frozen, order: { ...frozen.order, ...billed } };
+    order.markModified('invoiceSnapshot');
     if (kind === 'credit' && !order.creditNoteGeneratedAt) order.creditNoteGeneratedAt = new Date();
     const source = { ...order.toObject(), ...order.invoiceSnapshot.order };
     const pdf = buildInvoicePdf(source, { company: frozen.company, warehouseState: frozen.warehouseState, kind });
@@ -1220,7 +1229,7 @@ async function updateOrderPackage(req, res) {
   const tenantId = merchantTenant(req);
   const order = await findMaster(tenantId, req.params.orderId);
   if (!order) throw new HttpError(404, 'Order not found');
-  if (order.awb) throw new HttpError(400, 'Label is already generated. Cancel the label to change parcel weight or size.');
+  if (order.pickedUpAt) throw new HttpError(400, 'The courier already picked this parcel up, so weight and size cannot be changed.');
   const { itemPackInput, parcelOf } = require('../services/packageDefaults.service');
   const before = await parcelOf(tenantId, order);
   const next = itemPackInput(req.body || {});

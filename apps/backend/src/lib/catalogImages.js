@@ -135,16 +135,20 @@ async function imagesBySku(tenantId, keys) {
 
 function withImage(row, bySku) {
   if (!row) return row;
-  // Catalog SKU photo wins over a stamped line photo so shared product images
-  // (e.g. several Myntra SKUs mapped to one Shopify product) do not stick.
-  const catalog = firstImage([
-    imageForSku(bySku, row.sku || row.code),
-    imageForSku(bySku, row.name || row.title || row.channelTitle),
-    row.masterSkuId ? bySku.get(`id:${row.masterSkuId}`) : '',
-  ]);
-  if (catalog) return { ...row, imageUrl: catalog };
-  const own = firstImage([row.imageUrl]);
-  if (own) return row;
+  // Catalog SKU / master photo wins over a stamped line photo so a shared parent
+  // image does not stick. Never look up by product title when the line has a real SKU —
+  // that overwrites Lehslub17 / leh6linen with the first variant of the same name.
+  const sku = row.sku || row.code;
+  const byCode = imageForSku(bySku, sku);
+  const byMaster = row.masterSkuId ? (bySku.get(`id:${row.masterSkuId}`) || '') : '';
+  if (byCode || byMaster) return { ...row, imageUrl: firstImage([byCode, byMaster]) };
+  const stamped = firstImage([row.imageUrl]);
+  if (stamped) return row;
+  const looseSku = !sku || /^(LINE-|CUSTOM-|NO-SKU)/i.test(String(sku));
+  if (looseSku) {
+    const byTitle = imageForSku(bySku, row.name || row.title || row.channelTitle);
+    if (byTitle) return { ...row, imageUrl: byTitle };
+  }
   if (row.imageUrl) return { ...row, imageUrl: '' };
   return row;
 }

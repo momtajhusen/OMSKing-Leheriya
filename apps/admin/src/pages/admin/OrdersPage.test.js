@@ -9,6 +9,13 @@ test('the order list shows the original channel order id with the OMS id under i
   assert.match(page, /order\.channelOrderNo && order\.channelOrderNo !== order\.id/);
 });
 
+test('Shopify order tags render under the OMS id on the list', () => {
+  const cell = page.slice(page.indexOf('<TableCell className="font-medium">'), page.indexOf('</TableCell>', page.indexOf('<TableCell className="font-medium">')));
+  assert.match(cell, /\(order\.tags \|\| \[\]\)\.length/);
+  assert.match(cell, /order\.tags\.map\(\(tag\)/);
+  assert.match(cell, /\{tag\}/);
+});
+
 test('orders have Shipway-style Pickup & Manifest, In Transit, Delivered and RTO tabs with counts', () => {
   const tabs = page.slice(page.indexOf('const STATUS_TABS'), page.indexOf('];', page.indexOf('const STATUS_TABS')));
   const order = ['Ready to Ship', 'Pickup & Manifest', 'In Transit', 'Delivered', 'RTO', 'Cancelled', 'all']

@@ -323,6 +323,43 @@ test('cancelling a Shopify label returns the order to unfulfilled', async () => 
   assert.equal(courier.calls.some((call) => String(call.url).includes('/api/p/edit')), true);
 });
 
+test('Cancel Label still clears the OMS AWB when Shopify fulfillment belongs to another app', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'SHP-OTHER-COURIER');
+  const courier = delhiveryMock();
+  const shop = shopifyMock();
+  const deps = {
+    delhiveryCreds,
+    delhiveryRequest: courier.request,
+    shopifyCreds: shopCreds,
+    shopifyRequest: shop.request,
+  };
+  await bookShopify(tenant._id, 'SHP-OTHER-COURIER', deps);
+  const foreign = {
+    ...shop,
+    request: async (method, url, opts = {}) => {
+      shop.calls.push({ method, url, body: opts.body });
+      if (url.includes('/cancel.json')) {
+        return {
+          status: 422,
+          text: JSON.stringify({ errors: 'The api_client does not have access to the fulfillment.' }),
+        };
+      }
+      return shop.request(method, url, opts);
+    },
+  };
+  const result = await cancelShopifyLabel(tenant._id, 'SHP-OTHER-COURIER', {
+    releaseReserve: false,
+    deps: { ...deps, shopifyRequest: foreign.request },
+  });
+  const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-OTHER-COURIER' });
+  const shipment = await Shipment.findOne({ tenantId: tenant._id, orderNo: 'SHP-OTHER-COURIER' });
+  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.awb, '');
+  assert.equal(shipment.status, 'cancelled');
+  assert.match(result.shopifyWarning || '', /another app/i);
+});
+
 test('NDR then RTO then Return Received restocks once when the receipt is replayed', async () => {
   const tenant = await seller();
   const sku = await MasterSku.create({ tenantId: tenant._id, code: 'KURTA-RTO', name: 'Kurta' });

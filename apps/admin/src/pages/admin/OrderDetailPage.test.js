@@ -103,6 +103,11 @@ test('Edit order is shown to editors and a Shopify order asks before pushing the
   assert.match(page, /editOrder\(order\.id, \{ \.\.\.editForm, pushToShopify \}\)/);
 });
 
+test('Shopify order tags show next to the channel badge', () => {
+  assert.match(page, /\(order\.tags \|\| \[\]\)\.map\(\(tag\)/);
+  assert.match(page, /\{tag\}/);
+});
+
 test('an unmapped order line can be mapped to a Master SKU right inside the order', () => {
   const items = page.slice(page.indexOf('Order items'), page.indexOf('Fulfilment & vendor tracking'));
   assert.match(items, /item\.mappingFailed/, 'the items table knows which line is unmapped');
@@ -179,6 +184,13 @@ test('order items show the barcode itself in the Barcode column, next to the pri
   assert.match(src, /barcodeBars\(/);
 });
 
+test('Customer & address shows Shopify order tags next to parcel size', () => {
+  const customer = page.slice(page.indexOf('<CardTitle>Customer & address</CardTitle>'), page.indexOf('<CardTitle>Shipment</CardTitle>'));
+  assert.match(customer, /Order tags/);
+  assert.match(customer, /\(order\.tags \|\| \[\]\)\.map\(\(tag\)/);
+  assert.match(customer, /\{tag\}/);
+});
+
 test('Customer & address has an Order notes field that editors can save', () => {
   const customer = page.slice(page.indexOf('<CardTitle>Customer & address</CardTitle>'), page.indexOf('<CardTitle>Shipment</CardTitle>'));
   assert.match(customer, /Order notes/);
@@ -204,12 +216,13 @@ test('status badge and Shipment AWB open the courier track page in a new browser
 
 test('Order details shows editable whole-parcel weight and size (not per line item)', async () => {
   const { packageWeight, packageSize, PACKAGE_SOURCE, packageForm } = await import('../../lib/itemPackage.js');
-  assert.equal(packageWeight({ weightKg: 0.5 }), '0.5 kg');
+  assert.equal(packageWeight({ weightKg: 0.5 }), '500 g');
+  assert.equal(packageWeight({ weightKg: 0.45 }), '450 g');
   assert.equal(packageWeight({ weightKg: 0 }), '—');
   assert.equal(packageSize({ lengthCm: 30, breadthCm: 25, heightCm: 5 }), '30 × 25 × 5 cm');
   assert.equal(packageSize(null), '—');
   assert.equal(PACKAGE_SOURCE.default, 'Company default');
-  assert.deepEqual(packageForm({ weightKg: 0.5, lengthCm: 30, breadthCm: 25, heightCm: 5, source: 'default' }), { weightKg: '0.5', lengthCm: '30', breadthCm: '25', heightCm: '5' });
+  assert.deepEqual(packageForm({ weightKg: 0.5, lengthCm: 30, breadthCm: 25, heightCm: 5, source: 'default' }), { weightG: '500', lengthCm: '30', breadthCm: '25', heightCm: '5' });
   const customer = page.slice(page.indexOf('<CardTitle>Customer & address</CardTitle>'), page.indexOf('<CardTitle>Shipment</CardTitle>'));
   assert.match(customer, /Parcel weight/);
   assert.match(customer, /packageWeight\(order\.package\)/);
@@ -224,11 +237,18 @@ test('Order details shows editable whole-parcel weight and size (not per line it
 test('editors change parcel weight and L/B/H from order details until the label is generated', () => {
   assert.match(page, /const openPack = \(\) =>/);
   assert.match(page, /onClick=\{openPack\}/);
-  assert.match(page, /saveOrderPackage\(order\.id, packForm\)/);
+  assert.match(page, /saveOrderPackage\(order\.id, packagePayload\(packForm\)\)/);
   assert.match(page, /Parcel weight & size/);
-  for (const label of ['Weight \\(kg\\)', 'Length \\(cm\\)', 'Breadth \\(cm\\)', 'Height \\(cm\\)']) {
+  const customer = page.slice(page.indexOf('<CardTitle>Customer & address</CardTitle>'), page.indexOf('<CardTitle>Shipment</CardTitle>'));
+  assert.match(customer, /packageWeight\(order\.package\)/);
+  assert.match(customer, /packageSize\(order\.package\)/);
+  assert.match(customer, /can\(PERMISSIONS\.ORDERS_EDIT\) && \(/);
+  assert.match(customer, /disabled=\{Boolean\(order\.pickedUpAt\)\}/);
+  assert.match(customer, />\s*Edit\s*</);
+  for (const label of ['Weight \\(g\\)', 'Length \\(cm\\)', 'Breadth \\(cm\\)', 'Height \\(cm\\)']) {
     assert.match(page, new RegExp(label));
   }
+  assert.doesNotMatch(page, /Weight \(kg\)/);
   assert.match(page, /fetchOrder\(orderId\)\.finally/, 'detail page always fetches the full order before paint');
   const store = fs.readFileSync(new URL('../../stores/orderStore.js', import.meta.url), 'utf8');
   assert.match(store, /saveOrderPackage: async \(id, body\) =>/);
@@ -296,8 +316,14 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.match(page, /Print Label/);
   assert.match(page, /shipOnMarketplace/);
   assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed/);
+  assert.match(page, /!channelManaged && !amazonOrder/, 'own-courier Generate Label when Myntra has no packet');
   assert.doesNotMatch(page, /Ship on Myntra/);
   assert.doesNotMatch(page, /Myntra Label/);
+});
+
+test('Cancel Label stays in Actions until the courier actually picked the parcel up', () => {
+  assert.match(page, /!order\.pickedUpAt && \(/);
+  assert.match(page, /Cancel Label/);
 });
 
 test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {

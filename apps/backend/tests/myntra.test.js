@@ -261,6 +261,50 @@ test('Myntra MNOW / SFX_HL tracking is marked Hyperlocal', () => {
   assert.equal(mapped.awb, 'MYSFXHL1000929078');
 });
 
+test('Myntra tight pack-by SLA is Hyperlocal before AWB', () => {
+  const mapped = mapMyntraOrder('HL2', [{
+    receiverName: 'Neha Mathur',
+    address: 'Street 1',
+    city: 'Delhi',
+    zipcode: '110001',
+    paymentMethod: 'cod',
+    sellerOrderId: 'S-HL2',
+    orderLineEntries: [{
+      orderLineId: 'S-HL2-L0',
+      sku: 'Leh-kd841',
+      quantity: 1,
+      mrp: 1999,
+      lineFinalAmount: 1999,
+      status_code: 'WP',
+      createdOn: '12-12-2026 10:15:00',
+      packByTime: '12-12-2026 10:45:00',
+      shipByTime: '12-12-2026 11:00:00',
+    }],
+  }]);
+  assert.equal(mapped.hyperlocal, true);
+  assert.equal(mapped.awb, '');
+  const standard = mapMyntraOrder('STD1', [{
+    receiverName: 'Buyer',
+    address: 'Street 1',
+    city: 'Jaipur',
+    zipcode: '302001',
+    paymentMethod: 'cod',
+    sellerOrderId: 'S-STD',
+    orderLineEntries: [{
+      orderLineId: 'S-STD-L0',
+      sku: 'LEH-1',
+      quantity: 1,
+      mrp: 1999,
+      lineFinalAmount: 1999,
+      status_code: 'WP',
+      createdOn: '12-12-2026 10:15:00',
+      packByTime: '13-12-2026 18:00:00',
+      shipByTime: '13-12-2026 18:00:00',
+    }],
+  }]);
+  assert.equal(standard.hyperlocal, false);
+});
+
 test('mapper builds an OMS order with items, tax, AWB and channel lines', () => {
   const mapped = mapMyntraOrder('9001', [detail('S-1', [{ sku: 'LEHE1', status_code: 'SH', packetId: 'P1', invoiceNumber: 'INV1' }])]);
   assert.equal(mapped.orderNo, 'MYN-9001');

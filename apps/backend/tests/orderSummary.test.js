@@ -90,6 +90,20 @@ describe('order summary', () => {
     assert.equal(row('Amazon').newOrders, 1);
   });
 
+  it('filters dashboard sales by channel orderDate, not OMS import createdAt', () => {
+    const importedToday = new Date().toISOString();
+    const placedLastWeek = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const lastWeek = placedLastWeek.slice(0, 10);
+    const today = importedToday.slice(0, 10);
+    const orders = [{
+      id: 'OLD', status: 'New', total: 999, channel: 'Shopify', createdAt: importedToday, orderDate: placedLastWeek, items: [], subOrders: [],
+    }];
+    const inWeek = buildOrderSummary(orders, { channel: 'all', from: lastWeek, to: lastWeek, tzOffset: 0 });
+    assert.equal(inWeek.newOrders, 1);
+    const todayOnly = buildOrderSummary(orders, { channel: 'all', from: today, to: today, tzOffset: 0 });
+    assert.equal(todayOnly.newOrders, 0);
+  });
+
   it('counts Return issues: channel orders shipped 45+ days ago that were neither delivered nor returned back', () => {
     const DAY = 24 * 60 * 60 * 1000;
     const old = new Date(Date.now() - 50 * DAY).toISOString();

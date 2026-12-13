@@ -238,6 +238,40 @@ test('booked Delhivery AWB with empty order.awb is stamped on retry even without
   assert.equal(createCalls(delhivery), 0);
 });
 
+test('Ready to hand over + Schedule Pickup still allows Cancel Label until courier scan picked up', async () => {
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-HANDOVER-CXL');
+  const delhivery = delhiveryMock();
+  const shopify = shopifyMock();
+  await bookShopify(tenant._id, 'S-HANDOVER-CXL', deps(delhivery, shopify));
+  const { manifests } = await handOver(tenant._id, null, ['S-HANDOVER-CXL']);
+  const manifestNo = manifests[0].manifestNo;
+  await Order.updateOne(
+    { tenantId: tenant._id, orderNo: 'S-HANDOVER-CXL' },
+    { $set: { manifestPickupId: 'PKP-20261212-1' } },
+  ).setOptions({ skipTenantFilter: true });
+  const foreign = {
+    request: async (method, url, opts = {}) => {
+      if (url.includes('/cancel.json')) {
+        return {
+          status: 422,
+          text: JSON.stringify({ errors: 'The api_client does not have access to the fulfillment.' }),
+        };
+      }
+      return shopify.request(method, url, opts);
+    },
+  };
+  await cancelShopifyLabel(tenant._id, 'S-HANDOVER-CXL', { deps: deps(delhivery, foreign) });
+  const order = await fresh(tenant._id, 'S-HANDOVER-CXL');
+  assert.equal(order.awb, '');
+  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.handoverAt, null);
+  assert.equal(order.manifestNo, '');
+  assert.equal(order.manifestPickupId, '');
+  const manifest = await HandoverManifest.findOne({ tenantId: tenant._id, manifestNo }).setOptions({ skipTenantFilter: true });
+  assert.equal((manifest.rows || []).some((row) => row.orderNo === 'S-HANDOVER-CXL'), false);
+});
+
 test('a label cannot be cancelled once the courier picked the parcel up', async () => {
   const tenant = await seller();
   await shopifyOrder(tenant._id, 'S-4');

@@ -2,7 +2,7 @@ const IntegrationJob = require('../models/IntegrationJob');
 const WebhookEvent = require('../models/WebhookEvent');
 const { HttpError } = require('../utils/httpError');
 const { getConnection, credsOf } = require('./channelConnection.service');
-const { bullEnabled, scheduleBull, startBullTransport, stopBullTransport } = require('./bullTransport');
+const { bullEnabled, scheduleBull, startBullTransport, resumeBullWorker, stopBullTransport } = require('./bullTransport');
 
 const { channelIds, channelById } = require('../channels/registry');
 const { adapterFor } = require('../adapters');
@@ -667,9 +667,14 @@ async function startJobWorker() {
   if (url) {
     const started = await startBullTransport(url, runBullJob);
     if (started) {
-      await recoverStuck();
-      await kickQueuedJobs();
+      await resumeBullWorker();
       console.log('[JOBS] BullMQ worker connected');
+      // Re-queue after listen is already up — never block boot on a Redis backlog.
+      setTimeout(() => {
+        recoverStuck()
+          .then(() => kickQueuedJobs())
+          .catch((err) => console.error('[JOBS]', err.message));
+      }, 15_000);
       return 'bullmq';
     }
     console.error('[JOBS] Redis is not reachable. Using the Mongo poller.');

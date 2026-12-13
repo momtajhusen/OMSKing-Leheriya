@@ -193,6 +193,35 @@ test('Shopify total uses current_total_price (after edits/refunds) when present'
   assert.equal(mapShopifyOrder(shopifyOrder(), {}).total, 1048.4);
 });
 
+test('Shopify comma-separated tags are kept on the mapped order and DTO', async () => {
+  const mapped = mapShopifyOrder(shopifyOrder({
+    tags: 'Order Verified, Staff Needs to Call, Order Verified',
+  }), {});
+  assert.deepEqual(mapped.tags, ['Order Verified', 'Staff Needs to Call']);
+  const { toOrderDto } = require('../src/lib/orderDto');
+  assert.deepEqual(toOrderDto({ orderNo: 'SHP-1', channel: 'Shopify', items: [], tags: mapped.tags }).tags, mapped.tags);
+  assert.deepEqual(toOrderDto({ orderNo: 'SHP-2', channel: 'Shopify', items: [] }).tags, []);
+  const t = await tenant();
+  await channelOrder.ingestChannelOrders(t._id, 'shopify', [{
+    externalOrderId: 'TAG1',
+    status: 'New',
+    total: 100,
+    tags: mapped.tags,
+    items: [{ sku: 'S1', qty: 1, price: 100 }],
+  }]);
+  const saved = await Order.findOne({ tenantId: t._id, externalOrderId: 'TAG1' }).setOptions({ skipTenantFilter: true });
+  assert.deepEqual(saved.tags, ['Order Verified', 'Staff Needs to Call']);
+  await channelOrder.ingestChannelOrders(t._id, 'shopify', [{
+    externalOrderId: 'TAG1',
+    status: 'New',
+    total: 100,
+    tags: ['Order Verified'],
+    items: [{ sku: 'S1', qty: 1, price: 100 }],
+  }]);
+  const updated = await Order.findOne({ tenantId: t._id, externalOrderId: 'TAG1' }).setOptions({ skipTenantFilter: true });
+  assert.deepEqual(updated.tags, ['Order Verified']);
+});
+
 test('Shopify line total_discount fills discount when discount_allocations are empty', () => {
   const mapped = mapShopifyOrder(shopifyOrder({
     taxes_included: true,

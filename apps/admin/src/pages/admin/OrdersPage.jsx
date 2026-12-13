@@ -21,7 +21,7 @@ import Modal from '../../components/ui/Modal';
 import { ShoppingCart, Filter, RefreshCw, Download, Search, FileText, Eye, RotateCcw, CheckCircle, Check, X, Printer } from 'lucide-react';
 import { usePermissions } from '../../hooks/usePermissions';
 import { PERMISSIONS } from '../../constants/permissions';
-import { isChannelManaged, packetIdOf, openMyntraDocument, syncAllChannelOrders, pullOrdersNow } from '../../lib/channelOrders';
+import { isChannelManaged, isMyntraChannel, packetIdOf, openMyntraDocument, syncAllChannelOrders, pullOrdersNow } from '../../lib/channelOrders';
 import { isMyntraHyperlocal } from '../../lib/myntraHyperlocal';
 import { channelIssuesInvoice } from '../../lib/channelInvoice';
 import { downloadCsv, istDate } from '../../lib/orderMetrics';
@@ -630,6 +630,15 @@ export default function OrdersPage() {
                       {(order.subOrders || []).length > 1 && (
                         <div className="text-[11px] text-muted-foreground">{order.subOrders.length} sub-orders</div>
                       )}
+                      {(order.tags || []).length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {order.tags.map((tag) => (
+                            <Badge key={tag} variant="secondary" className="rounded-sm px-1.5 py-0 text-[10px] font-normal">
+                              {tag}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div>{order.customer}</div>
@@ -649,7 +658,7 @@ export default function OrdersPage() {
                           from {shipWarehouseTag(order).code}
                         </div>
                       )}
-                      {isChannelManaged(order) && (
+                      {isMyntraChannel(order) && (
                         <div className="text-[11px] text-emerald-600 mt-1" title={`Myntra status ${order.channelStatus || '—'}`}>
                           Live · {order.channelStatus || '—'}
                         </div>

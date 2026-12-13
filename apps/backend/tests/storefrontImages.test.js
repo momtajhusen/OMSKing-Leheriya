@@ -41,6 +41,23 @@ describe('product photos on orders', () => {
     assert.equal(painted.subOrders[0].imageUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
   });
 
+  it('does not paint a shared product-name photo onto a Myntra SKU that already has its own photo', () => {
+    const shared = 'https://cdn.shopify.com/s/files/shared-product.jpg';
+    const bySku = new Map([
+      ['premium bhagalpuri', shared],
+    ]);
+    const painted = paintOrder({
+      items: [
+        { sku: 'Lehslub17', name: 'Premium Bhagalpuri', imageUrl: 'https://cdn.shopify.com/s/files/lehslub17.jpg' },
+        { sku: 'leh6linen', name: 'Premium Bhagalpuri', imageUrl: 'https://cdn.shopify.com/s/files/leh6linen.jpg' },
+      ],
+      subOrders: [],
+      channelLines: [],
+    }, bySku);
+    assert.equal(painted.items[0].imageUrl, 'https://cdn.shopify.com/s/files/lehslub17.jpg');
+    assert.equal(painted.items[1].imageUrl, 'https://cdn.shopify.com/s/files/leh6linen.jpg');
+  });
+
   it('replaces a shared product photo with the catalog photo for that SKU', () => {
     const shared = 'https://cdn.shopify.com/s/files/shared-product.jpg';
     const bySku = new Map([

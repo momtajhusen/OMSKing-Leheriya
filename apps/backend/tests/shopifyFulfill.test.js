@@ -173,6 +173,22 @@ test('fulfillOrder updates tracking when Shopify is already fulfilled (closed FO
   assert.equal(calls.find((c) => c.url.includes('/update_tracking.json')).body.fulfillment.tracking_info.number, 'AWB-NEW');
 });
 
+test('cancelOrderFulfillments skips a fulfillment owned by another Shopify app', async () => {
+  const request = async (method, url) => {
+    if (url.includes('/cancel.json')) {
+      return {
+        status: 422,
+        text: JSON.stringify({ errors: 'The api_client does not have access to the fulfillment.' }),
+      };
+    }
+    throw new Error(`unexpected ${method} ${url}`);
+  };
+  const result = await shopify.cancelOrderFulfillments(shopCreds, { fulfillmentId: '99', request });
+  assert.deepEqual(result.canceled, []);
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].message, /does not have access to the fulfillment/);
+});
+
 test('cancelOrderFulfillments cancels by lookup when fulfillment id was not stored', async () => {
   const canceled = [];
   const request = async (method, url) => {

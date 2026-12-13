@@ -117,6 +117,7 @@ async function ingestChannelOrders(tenantId, channelId, orders = [], opts = {}) 
       courier: String(order.courier || '').trim(),
       awb: String(order.awb || '').trim(),
       sourceOrderData: order.sourceOrderData,
+      tags: Array.isArray(order.tags) ? order.tags : [],
     });
     const { doc, created } = await claimChannelOrder(
       { tenantId, channel: meta.name, externalOrderId },
@@ -162,6 +163,7 @@ async function ingestChannelOrders(tenantId, channelId, orders = [], opts = {}) 
       doc.orderDate = next.orderDate || doc.orderDate;
       doc.source = 'channel_api';
       if (next.channelOrderNo) doc.channelOrderNo = next.channelOrderNo;
+      if (Array.isArray(next.tags)) doc.tags = next.tags;
       if (!doc.email && next.email) doc.email = next.email;
       if (!doc.awb && next.awb) {
         doc.awb = next.awb;

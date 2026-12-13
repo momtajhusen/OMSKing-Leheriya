@@ -22,6 +22,7 @@ function toOrderDto(doc) {
     city: order.city,
     customerGstin: order.customerGstin || '',
     notes: order.notes || '',
+    tags: Array.isArray(order.tags) ? order.tags.filter(Boolean).map((tag) => String(tag)) : [],
     channel: order.channel,
     warehouseCode: order.warehouseCode || '',
     package: order.package && (Number(order.package.weightKg) > 0
@@ -94,6 +95,7 @@ function toOrderDto(doc) {
     createdAt: order.orderDate || order.createdAt,
     courier: order.courier || '',
     awb: order.awb || '',
+    hyperlocal: Boolean(order.hyperlocal),
     invoiceNo: order.channel === 'Shopify'
       ? (order.invoiceGeneratedAt || order.invoiceNo ? invoiceNumber(order) : '')
       : (order.invoiceNo || ''),

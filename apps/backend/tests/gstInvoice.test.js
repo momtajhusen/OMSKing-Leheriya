@@ -314,6 +314,7 @@ test('a Shopify order has an invoice number only after the invoice is generated'
 
 describe('invoice API', () => {
   process.env.NODE_ENV = 'test';
+  process.env.REQUIRE_LOGIN_OTP = 'false';
   const http = require('http');
   const mongoose = require('mongoose');
   const { MongoMemoryReplSet } = require('mongodb-memory-server');
@@ -525,6 +526,23 @@ describe('invoice API', () => {
     const gstinPdf = Buffer.from(gstinChange.body.data.invoicePdf, 'base64').toString('latin1');
     assert.match(gstinPdf, /07AAQCP4784P1ZB/, 'a buyer GSTIN can still be added to the issued invoice');
     assert.match(gstinPdf, /1,050\.00|1050\.00/, 'adding the GSTIN does not unfreeze the amounts');
+  });
+
+  test('regenerating an invoice picks up an edited customer name, not the frozen snapshot name', async () => {
+    const Order = require('../src/models/Order');
+    const { tenantId, token } = await shop('Name shop');
+    await makeOrder(tenantId, { orderNo: 'SHP-NAME-1', externalOrderId: '9601', customer: 'Wrong Name' });
+    const first = await api('POST', '/api/v1/orders/SHP-NAME-1/invoice', { token, json: { email: false } });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const firstPdf = Buffer.from(first.body.data.invoicePdf, 'base64').toString('latin1');
+    assert.match(firstPdf, /Wrong Name/);
+    await Order.updateOne({ tenantId, orderNo: 'SHP-NAME-1' }, { $set: { customer: 'Corrected Name' } })
+      .setOptions({ skipTenantFilter: true });
+    const again = await api('POST', '/api/v1/orders/SHP-NAME-1/invoice', { token, json: { email: false } });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    const againPdf = Buffer.from(again.body.data.invoicePdf, 'base64').toString('latin1');
+    assert.match(againPdf, /Corrected Name/);
+    assert.doesNotMatch(againPdf, /Wrong Name/);
   });
 
   test('Myntra and Amazon orders issue their own tax invoice, so OMS refuses to invoice them', async () => {

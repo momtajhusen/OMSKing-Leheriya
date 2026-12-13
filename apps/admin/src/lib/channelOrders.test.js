@@ -26,6 +26,13 @@ test('channelOrders opens PDF after fetch and never routes Myntra through /amazo
   assert.match(lib, /\/orders\/\$\{encodeURIComponent\(orderId\)\}\/amazon-label/);
 });
 
+test('Myntra without a packet uses own-courier Generate Label, not Myntra Print Label', () => {
+  assert.match(lib, /function isMyntraChannel\(order\)/);
+  assert.match(lib, /if \(!isMyntraChannel\(order\)\) return false/);
+  assert.match(lib, /packetIdOf\(order\)/);
+  assert.match(lib, /\/myntra\/i\.test\(String\(order\?\.courier \|\| ''\)\)/);
+});
+
 test('Amazon label path rejects Myntra and accepts Easy Ship / Amazon Shipping / Blue Dart / Maruti', () => {
   assert.match(lib, /if \(channel === 'Myntra'\) return false/);
   assert.equal(isAmazonLabelOrder({ channel: 'Myntra', courier: 'Myntra Logistics' }), false);

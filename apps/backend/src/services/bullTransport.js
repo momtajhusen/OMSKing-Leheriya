@@ -46,8 +46,25 @@ async function redisReachable(url) {
 }
 
 /**
+ * Drop leftover Redis jobs from a previous crash so a fresh boot is not crushed
+ * before HTTP can answer /health. Mongo integration_jobs stays the source of truth.
+ */
+async function drainStaleBullJobs() {
+  if (!queue) return 0;
+  try {
+    await queue.obliterate({ force: true });
+    console.log('[JOBS] Cleared stale BullMQ jobs on boot');
+    return 1;
+  } catch (err) {
+    console.error('[JOBS] Boot drain failed:', err.message);
+    return 0;
+  }
+}
+
+/**
  * Redis is the Phase 1 queue. The Mongo integration_jobs row stays the status record.
  * handler receives the integration job id.
+ * Worker starts paused; call resumeBullWorker() after app.listen so /health stays up.
  */
 async function startBullTransport(url, handler) {
   if (queue) return true;
@@ -55,15 +72,23 @@ async function startBullTransport(url, handler) {
   queueConn = makeConn(url);
   workerConn = makeConn(url);
   queue = new Queue(QUEUE_NAME, { connection: queueConn });
+  if (process.env.NODE_ENV !== 'test') await drainStaleBullJobs();
   worker = new Worker(
     QUEUE_NAME,
     async (bullJob) => {
       await handler(bullJob.data.integrationJobId);
     },
-    { connection: workerConn, concurrency: 2 },
+    { connection: workerConn, concurrency: 2, autorun: false },
   );
   worker.on('error', (err) => console.error('[JOBS]', err.message));
   queue.on('error', (err) => console.error('[JOBS]', err.message));
+  return true;
+}
+
+async function resumeBullWorker() {
+  if (!worker) return false;
+  if (typeof worker.isRunning === 'function' && worker.isRunning()) return true;
+  worker.run().catch((err) => console.error('[JOBS]', err.message));
   return true;
 }
 
@@ -116,6 +141,8 @@ module.exports = {
   bullPriority,
   redisReachable,
   startBullTransport,
+  resumeBullWorker,
+  drainStaleBullJobs,
   scheduleBull,
   stopBullTransport,
 };

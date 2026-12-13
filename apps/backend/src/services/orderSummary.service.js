@@ -6,8 +6,12 @@ const MAX_DAYS = 366;
 const TABS = ['all', 'New', 'Processing', 'Pending', 'Dispatched', 'Delivered'];
 
 function orderTime(order) {
-  const time = new Date(order?.createdAt || 0).getTime();
+  const time = new Date(order?.orderDate || order?.createdAt || 0).getTime();
   return Number.isFinite(time) ? time : 0;
+}
+
+function orderDay(order, tzOffset) {
+  return dayKey(order?.orderDate || order?.createdAt, tzOffset);
 }
 
 /** Courier pickup, else label time, else the order date. */
@@ -152,7 +156,7 @@ function buildOrderSummary(orders, {
   const filtered = (orders || []).filter((order) => {
     if (channel && channel !== 'all' && order.channel !== channel) return false;
     if (range) {
-      const key = dayKey(order.createdAt, tzOffset);
+      const key = orderDay(order, tzOffset);
       if (!key || (range.from && key < range.from) || (range.to && key > range.to)) return false;
       return true;
     }
@@ -176,7 +180,7 @@ function buildOrderSummary(orders, {
     trend.push(row);
   });
   filtered.forEach((order) => {
-    const row = index[dayKey(order.createdAt, tzOffset)];
+    const row = index[orderDay(order, tzOffset)];
     const field = String(order.channel || '').toLowerCase();
     if (row && Object.prototype.hasOwnProperty.call(row, field)) row[field] += 1;
   });

@@ -60,4 +60,6 @@ test('order DTO has an SLA date only for Amazon and Myntra orders (earliest line
   assert.equal(toOrderDto({ ...base, channel: 'Amazon' }).slaDate.toISOString(), '2026-11-02T08:30:00.000Z');
   assert.equal(toOrderDto({ ...base, channel: 'Shopify' }).slaDate, null);
   assert.equal(toOrderDto({ ...base, channel: 'Amazon', channelLines: [] }).slaDate, null);
+  assert.equal(toOrderDto({ ...base, channel: 'Myntra', hyperlocal: true }).hyperlocal, true);
+  assert.equal(toOrderDto({ ...base, channel: 'Myntra' }).hyperlocal, false);
 });

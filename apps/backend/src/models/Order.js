@@ -68,6 +68,7 @@ const orderSchema = new mongoose.Schema({
   city: { type: String, default: '' },
   customerGstin: { type: String, default: '' },
   notes: { type: String, default: '' },
+  tags: { type: [String], default: [] },
   channel: { type: String, default: 'Shopify' },
   status: { type: String, default: 'New' },
   paymentMode: { type: String, default: 'COD' },

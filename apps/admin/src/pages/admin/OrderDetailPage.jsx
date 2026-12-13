@@ -26,7 +26,7 @@ import { openPrintHtml } from '../../lib/orderPrint';
 import { shortOrderId, shortSubOrderId } from '../../lib/orderIds';
 import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../../lib/vendorLines';
 import { barcodeBars, printBarcodeLabel } from '../../lib/barcodeLabel';
-import { PACKAGE_SOURCE, packageForm, packageSize, packageWeight } from '../../lib/itemPackage';
+import { PACKAGE_SOURCE, packageForm, packagePayload, packageSize, packageWeight } from '../../lib/itemPackage';
 import { canEditOrder, asksShopifyPush, orderEditForm } from '../../lib/orderEdit';
 import { reverseTrackUrl, courierTrackUrl } from '../../lib/reverseTrack';
 import { DropdownMenu, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '../../components/ui/DropdownMenu';
@@ -457,7 +457,7 @@ export default function OrderDetailPage() {
 
   const savePack = async () => {
     setBusy('pack');
-    const next = await saveOrderPackage(order.id, packForm);
+    const next = await saveOrderPackage(order.id, packagePayload(packForm));
     setBusy('');
     if (next?.error) {
       toast.error(next.error);
@@ -633,6 +633,11 @@ export default function OrderDetailPage() {
               <Badge variant={statusBadgeVariant(order.status)}>{order.status}</Badge>
             )}
             <Badge variant="outline">{order.channel}</Badge>
+            {(order.tags || []).map((tag) => (
+              <Badge key={tag} variant="secondary" className="rounded-sm font-normal">
+                {tag}
+              </Badge>
+            ))}
             {isMyntraHyperlocal(order) && (
               <Badge className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600" title="Myntra MNOW immediate dispatch">
                 Hyperlocal Order
@@ -843,7 +848,7 @@ export default function OrderDetailPage() {
                 Print Label
               </DropdownMenuItem>
             )}
-            {canMakeLabel && !channelManaged && !amazonOrder && (order.awb || ['Dispatched', 'Ready to Ship'].includes(order.status)) && (
+            {canMakeLabel && !channelManaged && !amazonOrder && (order.awb || ['Dispatched', 'Ready to Ship'].includes(order.status)) && !order.pickedUpAt && (
               <DropdownMenuItem disabled={busy === 'cancel-label'} onClick={runCancelLabel}>
                 {busy === 'cancel-label' ? 'Cancelling…' : 'Cancel Label'}
               </DropdownMenuItem>
@@ -1021,31 +1026,46 @@ export default function OrderDetailPage() {
                 <p className="whitespace-pre-wrap">{order.notes || '—'}</p>
               )}
             </div>
-            <div className="sm:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-muted-foreground">Parcel weight &amp; size</p>
-                {can(PERMISSIONS.ORDERS_EDIT) && !order.awb && (
+            <div>
+              <p className="text-muted-foreground">Parcel weight &amp; size</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <p className="font-medium">
+                  {packageWeight(order.package)}
+                  <span className="mx-2 text-muted-foreground">·</span>
+                  {packageSize(order.package)}
+                </p>
+                {can(PERMISSIONS.ORDERS_EDIT) && (
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-muted disabled:opacity-50"
+                    disabled={Boolean(order.pickedUpAt)}
                     onClick={openPack}
-                    title="Edit whole-parcel weight and size for the courier"
+                    title={order.pickedUpAt ? 'Locked after courier pickup' : 'Edit whole-parcel weight and size for the courier'}
                   >
                     <Pencil className="h-3 w-3" />
                     Edit
                   </button>
                 )}
               </div>
-              <p className="mt-1 font-medium">
-                {packageWeight(order.package)}
-                <span className="mx-2 text-muted-foreground">·</span>
-                {packageSize(order.package)}
-              </p>
               <p className="text-xs text-muted-foreground">
                 Whole box for the courier label
                 {order.package?.source ? ` · ${PACKAGE_SOURCE[order.package.source] || order.package.source}` : ''}
-                {order.awb ? ' · locked after label' : ''}
+                {order.pickedUpAt ? ' · locked after pickup' : ''}
               </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">Order tags</p>
+              {(order.tags || []).length ? (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {(order.tags || []).map((tag) => (
+                    <Badge key={tag} variant="secondary" className="rounded-sm font-normal">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="mt-1 text-muted-foreground">—</p>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -1672,7 +1692,7 @@ export default function OrderDetailPage() {
       >
         <div className="grid grid-cols-2 gap-3">
           {[
-            ['weightKg', 'Weight (kg)'],
+            ['weightG', 'Weight (g)'],
             ['lengthCm', 'Length (cm)'],
             ['breadthCm', 'Breadth (cm)'],
             ['heightCm', 'Height (cm)'],
@@ -1683,8 +1703,8 @@ export default function OrderDetailPage() {
                 id={`pack-${key}`}
                 type="number"
                 min="0"
-                max="1000"
-                step="any"
+                max={key === 'weightG' ? '50000' : '1000'}
+                step={key === 'weightG' ? '1' : 'any'}
                 value={packForm[key]}
                 onChange={(e) => setPackForm((form) => ({ ...form, [key]: e.target.value }))}
               />

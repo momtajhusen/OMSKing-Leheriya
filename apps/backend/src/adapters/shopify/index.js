@@ -598,6 +598,11 @@ function trackingInfo(trackingNumber, company) {
   return info;
 }
 
+function isForeignFulfillment(status, text) {
+  if (Number(status) !== 422 && Number(status) !== 403) return false;
+  return /does not have access to the fulfillment/i.test(shopifyErrorText(text, status));
+}
+
 function shopifyErrorText(text, status) {
   try {
     const json = JSON.parse(text || '{}');
@@ -913,7 +918,9 @@ async function cancelFulfillment(creds, opts = {}) {
     const err = new Error(
       `Shopify did not mark the order unfulfilled (${res.status}). ${shopifyErrorText(res.text, res.status)}`,
     );
-    err.statusCode = 502;
+    err.statusCode = isForeignFulfillment(res.status, res.text) ? 422 : 502;
+    err.foreignFulfillment = isForeignFulfillment(res.status, res.text);
+    err.terminal = Boolean(err.foreignFulfillment);
     throw err;
   }
   return { fulfillmentId };
@@ -934,11 +941,20 @@ async function cancelOrderFulfillments(creds, opts = {}) {
     ids = live.map((row) => String(row.id)).filter(Boolean);
   }
   const canceled = [];
+  const skipped = [];
   for (const fulfillmentId of ids) {
-    await cancelFulfillment(ready, { fulfillmentId, request: opts.request, tokenRequest: opts.tokenRequest, now: opts.now });
-    canceled.push(fulfillmentId);
+    try {
+      await cancelFulfillment(ready, { fulfillmentId, request: opts.request, tokenRequest: opts.tokenRequest, now: opts.now });
+      canceled.push(fulfillmentId);
+    } catch (err) {
+      if (err.foreignFulfillment) {
+        skipped.push({ fulfillmentId, message: err.message });
+        continue;
+      }
+      throw err;
+    }
   }
-  return { canceled };
+  return { canceled, skipped };
 }
 
 async function updateOrderAddress(creds, opts = {}) {
@@ -1087,6 +1103,22 @@ function shopifyLineSku(line) {
   return 'NO-SKU';
 }
 
+function shopifyTagsOf(order) {
+  const raw = order?.tags;
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  const out = [];
+  const seen = new Set();
+  list.forEach((tag) => {
+    const name = String(tag || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(name);
+  });
+  return out;
+}
+
 function mapShopifyOrder(order, creds) {
   const externalOrderId = String(order?.id || '').trim();
   if (!externalOrderId || !Array.isArray(order?.line_items)) return null;
@@ -1128,6 +1160,7 @@ function mapShopifyOrder(order, creds) {
     phone: String(order.shipping_address?.phone || order.phone || ''),
     ...shippingDestination(order.shipping_address),
     ...shopifyTracking(order),
+    tags: shopifyTagsOf(order),
     items,
     sourceOrderData: {
       id: externalOrderId,
