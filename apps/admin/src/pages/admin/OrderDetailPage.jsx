@@ -343,19 +343,29 @@ export default function OrderDetailPage() {
 
   /** One click: book Easy Ship if needed, then always open the label PDF. */
   const printAmazonLabel = async () => {
+    const labelWin = window.open('about:blank', `omsking-amazon-label-${order.id || order.orderNo || 'pending'}`);
     setBusy('amazon-label');
     try {
       let snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
       if (!trackingOf(order) && amazonLabelStep(order) === 'make') {
         const result = await amazonLabels([order.id]);
-        if (result?.error) { toast.error(result.error); return; }
+        if (result?.error) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error(result.error);
+          return;
+        }
         const made = result?.done?.[0];
-        if (!made) { toast.error(result?.failed?.[0]?.reason || 'Easy Ship label was not made'); return; }
+        if (!made) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error(result?.failed?.[0]?.reason || 'Easy Ship label was not made');
+          return;
+        }
         snap = { id: order.id, orderNo: order.orderNo, channel: order.channel, courier: order.courier };
         toast.success(`Label ready · AWB ${made.awb}`);
       }
-      await openAmazonLabel(snap);
+      await openAmazonLabel(snap, { window: labelWin });
     } catch (err) {
+      if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message || 'Could not open the Amazon label');
     } finally {
       setBusy('');
@@ -364,6 +374,12 @@ export default function OrderDetailPage() {
 
   /** One click: RTD if needed, then always open the Myntra packet label PDF. */
   const printMyntraLabel = async () => {
+    // Open the tab in this click turn so the browser does not block the PDF after RTD/fetch.
+    const existingPacket = packetIdOf(order);
+    const labelWin = window.open(
+      'about:blank',
+      existingPacket ? `omsking-myntra-label-${existingPacket}` : `omsking-myntra-label-${order.id || 'pending'}`,
+    );
     setBusy('label');
     try {
       let snap = {
@@ -376,6 +392,7 @@ export default function OrderDetailPage() {
       if (!packetIdOf(snap)) {
         const next = await shipOnMarketplace(order.id);
         if (next?.error) {
+          if (labelWin && !labelWin.closed) labelWin.close();
           toast.error(next.error);
           return;
         }
@@ -387,13 +404,15 @@ export default function OrderDetailPage() {
           channelLines: next.channelLines || order.channelLines,
         };
         if (!packetIdOf(snap)) {
+          if (labelWin && !labelWin.closed) labelWin.close();
           toast.error('Myntra ready-to-dispatch did not return a packet id. Sync the order and try again.');
           return;
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      await openMyntraDocument(snap, 'label');
+      await openMyntraDocument(snap, 'label', { window: labelWin });
     } catch (err) {
+      if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message || 'Could not open the Myntra label');
     } finally {
       setBusy('');

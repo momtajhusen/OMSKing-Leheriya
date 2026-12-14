@@ -37,17 +37,42 @@ function assertPdfBlob(data, what) {
 }
 
 /**
- * Open a PDF blob in a fresh tab AFTER the bytes are ready.
- * Opening about:blank first lets Chrome reuse the same tab when two prints race,
- * so an Amazon click can show the previous Myntra PDF (and the other way around).
+ * Open a blank tab in the same click turn (before any await).
+ * Do not pass noopener — that makes window.open always return null in Chrome,
+ * which used to navigate the OMS tab away and broke Myntra/Amazon Print Label.
+ * Unique `name` keeps Myntra and Amazon labels from sharing one tab.
  */
-async function openPdfBlob(data, filename) {
+function openBlankTab(name) {
+  const win = window.open('about:blank', name);
+  if (win) {
+    try {
+      win.document.title = 'Loading label…';
+    } catch {
+      // Ignore if the blank document is not writable yet.
+    }
+  }
+  return win;
+}
+
+/** Put a fetched PDF into a tab opened on click (or open a named tab if none). */
+async function openPdfBlob(data, filename, win) {
   assertPdfBlob(data, filename || 'label');
   const url = URL.createObjectURL(data);
-  const win = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!win) {
-    // Popup blocked — fall back to same-tab navigation.
-    window.location.href = url;
+  const name = String(filename || 'omsking-label').replace(/[^\w.-]+/g, '-');
+  if (win && !win.closed) {
+    win.location = url;
+  } else {
+    const opened = window.open(url, name);
+    if (!opened) {
+      // Truly blocked — download-style anchor keeps the OMS page.
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -65,33 +90,38 @@ async function blobErrorMessage(err, fallback) {
 }
 
 /** Opens Myntra's own shipping label or tax invoice PDF for the order's packet. */
-export async function openMyntraDocument(order, type) {
+export async function openMyntraDocument(order, type, opts = {}) {
   if (String(order?.channel || '') !== 'Myntra') {
     throw new Error('Myntra documents are only for Myntra orders.');
   }
   const packetId = packetIdOf(order);
   if (!packetId) throw new Error('Myntra has not created a packet for this order yet');
+  // Prefer a window opened on the click gesture (printMyntraLabel); else open one now.
+  const win = opts.window || openBlankTab(`omsking-myntra-${type}-${packetId}`);
   try {
     const { data } = await api.get(`/integrations/myntra/packets/${encodeURIComponent(packetId)}/${type}`, {
       responseType: 'blob',
     });
-    await openPdfBlob(data, `myntra-${type}`);
+    await openPdfBlob(data, `myntra-${type}-${packetId}`, win);
   } catch (err) {
+    if (win && !win.closed) win.close();
     throw new Error(await blobErrorMessage(err, `Could not open the Myntra ${type}`));
   }
 }
 
 /** Opens the stored Amazon Easy Ship / Amazon Shipping label PDF (reprint); Amazon is not called again. */
-export async function openAmazonLabel(order) {
+export async function openAmazonLabel(order, opts = {}) {
   if (!isAmazonLabelOrder(order)) {
     throw new Error('Amazon label is only for Amazon Easy Ship or Amazon Shipping orders — not Myntra.');
   }
   const orderId = order.id || order.orderNo;
   if (!orderId) throw new Error('Order id is missing for the Amazon label.');
+  const win = opts.window || openBlankTab(`omsking-amazon-label-${orderId}`);
   try {
     const { data } = await api.get(`/orders/${encodeURIComponent(orderId)}/amazon-label`, { responseType: 'blob' });
-    await openPdfBlob(data, 'amazon-label');
+    await openPdfBlob(data, `amazon-label-${orderId}`, win);
   } catch (err) {
+    if (win && !win.closed) win.close();
     throw new Error(await blobErrorMessage(err, 'Could not open the Amazon label'));
   }
 }

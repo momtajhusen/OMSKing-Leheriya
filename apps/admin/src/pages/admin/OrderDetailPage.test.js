@@ -317,6 +317,8 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.match(page, /shipOnMarketplace/);
   assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed/);
   assert.match(page, /!channelManaged && !amazonOrder/, 'own-courier Generate Label when Myntra has no packet');
+  assert.match(page, /window\.open\(\s*'about:blank'/);
+  assert.match(page, /openMyntraDocument\(snap, 'label', \{ window: labelWin \}\)/);
   assert.doesNotMatch(page, /Ship on Myntra/);
   assert.doesNotMatch(page, /Myntra Label/);
 });

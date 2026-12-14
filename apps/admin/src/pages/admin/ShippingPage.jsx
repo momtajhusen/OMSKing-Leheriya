@@ -272,10 +272,16 @@ export default function ShippingPage() {
       source: order.source,
       channelLines: order.channelLines,
     };
+    const packetId = packetIdOf(snap);
+    const labelWin = window.open(
+      'about:blank',
+      packetId ? `omsking-myntra-label-${packetId}` : `omsking-myntra-label-${order.id || 'pending'}`,
+    );
     setBusy(order.id);
     try {
-      await openMyntraDocument(snap, 'label');
+      await openMyntraDocument(snap, 'label', { window: labelWin });
     } catch (err) {
+      if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message);
     } finally {
       setBusy('');

@@ -18,12 +18,20 @@ function isAmazonLabelOrder(order) {
 }
 
 test('channelOrders opens PDF after fetch and never routes Myntra through /amazon-label', () => {
-  assert.match(lib, /window\.open\(url, '_blank', 'noopener,noreferrer'\)/);
-  assert.doesNotMatch(lib, /window\.open\(''/);
+  assert.match(lib, /function openBlankTab\(name\)/);
+  assert.match(lib, /window\.open\('about:blank', name\)/);
+  assert.match(lib, /win\.location = url/);
+  assert.doesNotMatch(lib, /noopener,noreferrer/);
   assert.match(lib, /isAmazonLabelOrder/);
   assert.match(lib, /Myntra documents are only for Myntra orders/);
   assert.match(lib, /not Myntra/);
   assert.match(lib, /\/orders\/\$\{encodeURIComponent\(orderId\)\}\/amazon-label/);
+});
+
+test('Myntra Print Label keeps the click gesture by opening a blank tab before the PDF fetch', () => {
+  assert.match(lib, /openBlankTab\(`omsking-myntra-\$\{type\}-\$\{packetId\}`\)/);
+  assert.match(lib, /opts\.window \|\| openBlankTab/);
+  assert.match(lib, /if \(win && !win\.closed\) win\.close\(\)/);
 });
 
 test('Myntra without a packet uses own-courier Generate Label, not Myntra Print Label', () => {
