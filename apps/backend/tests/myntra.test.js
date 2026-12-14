@@ -261,8 +261,8 @@ test('Myntra MNOW / SFX_HL tracking is marked Hyperlocal', () => {
   assert.equal(mapped.awb, 'MYSFXHL1000929078');
 });
 
-test('Myntra tight pack-by SLA is Hyperlocal before AWB', () => {
-  const mapped = mapMyntraOrder('HL2', [{
+test('tight pack SLA or shipBy equal to createdOn is NOT Hyperlocal without SFX_HL / MNOW', () => {
+  const sameHour = mapMyntraOrder('HL2', [{
     receiverName: 'Neha Mathur',
     address: 'Street 1',
     city: 'Delhi',
@@ -281,28 +281,38 @@ test('Myntra tight pack-by SLA is Hyperlocal before AWB', () => {
       shipByTime: '12-12-2026 11:00:00',
     }],
   }]);
-  assert.equal(mapped.hyperlocal, true);
-  assert.equal(mapped.awb, '');
-  const standard = mapMyntraOrder('STD1', [{
-    receiverName: 'Buyer',
-    address: 'Street 1',
-    city: 'Jaipur',
-    zipcode: '302001',
+  assert.equal(sameHour.hyperlocal, false, 'pack SLA alone must not mark Hyperlocal');
+  assert.equal(sameHour.awb, '');
+
+  const shipEqualsCreated = mapMyntraOrder('100555332887', [{
+    receiverName: 'Firdoush',
+    address: 'Patna',
+    city: 'Patna',
+    zipcode: '800006',
     paymentMethod: 'cod',
-    sellerOrderId: 'S-STD',
+    sellerOrderId: 'S-PAT',
+    trackingNumber: 'MYEC1132328892',
+    courierCode: '',
     orderLineEntries: [{
-      orderLineId: 'S-STD-L0',
+      orderLineId: 'S-PAT-L0',
       sku: 'LEH-1',
       quantity: 1,
       mrp: 1999,
       lineFinalAmount: 1999,
-      status_code: 'WP',
-      createdOn: '12-12-2026 10:15:00',
-      packByTime: '13-12-2026 18:00:00',
-      shipByTime: '13-12-2026 18:00:00',
+      status_code: 'PK',
+      createdOn: '13-12-2026 20:19:59',
+      packByTime: '14-12-2026 14:00:00',
+      shipByTime: '13-12-2026 20:19:59',
+      trackingNumber: 'MYEC1132328892',
     }],
   }]);
-  assert.equal(standard.hyperlocal, false);
+  assert.equal(shipEqualsCreated.hyperlocal, false);
+  assert.equal(isMyntraHyperlocal({
+    awb: 'MYEC1132328892',
+    courier: 'Myntra Logistics',
+    channelLines: [{ packByTime: new Date('2026-12-14T08:30:00.000Z'), shipByTime: new Date('2026-12-13T14:49:59.000Z') }],
+    orderDate: new Date('2026-12-13T14:49:59.000Z'),
+  }), false);
 });
 
 test('mapper builds an OMS order with items, tax, AWB and channel lines', () => {

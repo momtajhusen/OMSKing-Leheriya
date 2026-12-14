@@ -157,25 +157,6 @@ async function masterNamesFor(tenantId, skus) {
  * Builds the OMS order shape from one or more Myntra seller-order payloads
  * (GET /partner/v4/order/:sellerOrderId or the create-order push) that share a Myntra orderId.
  */
-const TIGHT_SLA_MS = 4 * 60 * 60 * 1000;
-
-function asTime(value) {
-  if (!value) return NaN;
-  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
-  return Number.isFinite(ms) ? ms : NaN;
-}
-
-function tightMyntraSla({ channelLines, orderDate } = {}) {
-  const created = asTime(orderDate);
-  if (!Number.isFinite(created)) return false;
-  const times = (channelLines || []).flatMap((line) => [line.packByTime, line.shipByTime])
-    .map(asTime)
-    .filter(Number.isFinite);
-  if (!times.length) return false;
-  const delta = Math.min(...times) - created;
-  return delta >= -60 * 60 * 1000 && delta <= TIGHT_SLA_MS;
-}
-
 function hyperlocalHints(details = []) {
   return details.flatMap((detail) => [
     detail.courierCode,
@@ -196,16 +177,15 @@ function hyperlocalHints(details = []) {
   ]);
 }
 
-/** Myntra MNOW / hyperlocal: SFX_HL AWB, payload hints, or a same-hour pack SLA. */
-function isMyntraHyperlocal({ awb, courier, channelLines, orderDate, details } = {}) {
+/** Myntra MNOW / hyperlocal only from explicit courier signals — never from pack/ship SLA alone. */
+function isMyntraHyperlocal({ awb, courier, channelLines, details } = {}) {
   const blob = [
     awb,
     courier,
     ...hyperlocalHints(details),
     ...(channelLines || []).flatMap((line) => [line.trackingNumber, line.courierCode]),
   ].filter(Boolean).join(' ');
-  if (/SFX_?HL|HYPERLOCAL|MNOW/i.test(blob)) return true;
-  return tightMyntraSla({ channelLines, orderDate });
+  return /SFX_?HL|HYPERLOCAL|MNOW/i.test(blob);
 }
 
 function mapMyntraOrder(orderId, details, masters = new Map()) {
@@ -350,7 +330,12 @@ async function upsertMappedOrder(tenantId, mapped) {
   require('./channelOrder.service').applyChannelTotal(existing, linesTotal(lines, [...existing.items, ...mapped.items]));
   existing.awb = mapped.awb || existing.awb;
   existing.courier = mapped.courier || existing.courier;
-  if (mapped.hyperlocal || isMyntraHyperlocal(existing)) existing.hyperlocal = true;
+  // Recompute each sync so a wrong SLA stamp (e.g. MYEC AWB) does not stay latched.
+  existing.hyperlocal = Boolean(mapped.hyperlocal) || isMyntraHyperlocal({
+    awb: existing.awb,
+    courier: existing.courier,
+    channelLines: existing.channelLines,
+  });
   existing.invoiceNo = mapped.invoiceNo || existing.invoiceNo;
   existing.warehouseCode = mapped.warehouseCode || existing.warehouseCode;
   const bySku = new Map(mapped.items.map((item) => [item.sku, item]));
