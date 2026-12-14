@@ -2,7 +2,7 @@ const Tenant = require('../models/Tenant');
 const Vendor = require('../models/Vendor');
 const NotificationDelivery = require('../models/NotificationDelivery');
 const { encryptObject, decryptObject } = require('../lib/secretBox');
-const { companyText, operationalEmail } = require('../lib/mailTemplates');
+const { companyText, operationalEmail, vendorOrderEmail } = require('../lib/mailTemplates');
 
 const EVENTS = [
   { id: 'NOT-001', email: false, telegram: false, whatsapp: false, other: false },
@@ -483,8 +483,11 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
         eventKey: 'NOT-002',
         dedupeKey: `${dedupeKey}:vendor-email`,
         to: vendor.email,
-        subject: `Vendor order ${order.orderNo}`,
-        text: detail,
+        letter: vendorOrderEmail({
+          orderLabel: vendorOrderLabel(order, sub),
+          orderDate: vendorOrderDate(order),
+          imageUrl: whatsappImage,
+        }),
         mailer,
       });
       email = mail.email;
@@ -551,7 +554,7 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
   }
 }
 
-async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text, mailer }) {
+async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text, letter, mailer }) {
   if (!to) return { email: 'skipped' };
   try {
     const sent = await claimSend(tenantId, {
@@ -559,13 +562,13 @@ async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text,
       dedupeKey,
       channel: 'email',
       transport: async () => {
-        const letter = operationalEmail({ title: subject, detail: text });
+        const built = letter || operationalEmail({ title: subject, detail: text });
         const info = await mailer({
           to,
-          subject: letter.subject,
-          text: letter.text,
+          subject: built.subject,
+          text: built.text,
           tenantId,
-          html: letter.html,
+          html: built.html,
         });
         return info?.messageId || `email-${dedupeKey}`;
       },

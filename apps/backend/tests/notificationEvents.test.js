@@ -521,6 +521,73 @@ test('NOT-002 defaults to WhatsApp + email on; failed notify still leaves assign
   assert.ok(failed.every((row) => String(row.error || '').length > 0));
 });
 
+test('vendor assign Gmail matches WhatsApp: product image plus Order ID and Order Date', async () => {
+  const {
+    vendorWhatsappCaption, vendorOrderImage, vendorOrderLabel, vendorOrderDate,
+  } = require('../src/services/notify.service');
+  const { vendorOrderEmail } = require('../src/lib/mailTemplates');
+  const tenant = await Tenant.create({
+    name: 'Vendor photo mail',
+    slug: `vmail-${Date.now()}`,
+    kind: 'merchant',
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Photo Vendor',
+    nameNorm: 'photo vendor',
+    email: 'photo.vendor@example.com',
+    phone: '919111122233',
+  });
+  await saveNotificationSettings(tenant._id, {
+    gmailUser: COMPANY_MAIL,
+    gmailAppPassword: GMAIL_PASS,
+    whatsappToken: WA_TOKEN,
+    whatsappTo: COMPANY_WA,
+    events: {
+      'NOT-002': { telegram: false, email: true, whatsapp: false, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-PHOTO',
+    channelOrderNo: '70905-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    createdAt: new Date('2026-12-05T10:00:00+05:30'),
+    items: [{ name: 'Dupatta', sku: 'K1', qty: 1, imageUrl: 'https://cdn.shopify.com/s/files/dupatta.jpg' }],
+    subOrders: [{
+      id: 'SHP-PHOTO-1', index: 1, sku: 'K1', qty: 1, assignedVendor: 'Photo Vendor',
+      imageUrl: 'https://cdn.shopify.com/s/files/dupatta.jpg',
+    }],
+  });
+  const caption = vendorWhatsappCaption(order, order.subOrders[0]);
+  assert.equal(caption, '🛒 Order ID: #70905-1\n📅 Order Date: 05-12-2026');
+  assert.equal(vendorOrderImage(order, order.subOrders[0]), 'https://cdn.shopify.com/s/files/dupatta.jpg');
+
+  const letter = vendorOrderEmail({
+    orderLabel: vendorOrderLabel(order, order.subOrders[0]),
+    orderDate: vendorOrderDate(order),
+    imageUrl: vendorOrderImage(order, order.subOrders[0]),
+  });
+  assert.match(letter.subject, /#70905-1/);
+  assert.match(letter.text, /🛒 Order ID: #70905-1/);
+  assert.match(letter.text, /📅 Order Date: 05-12-2026/);
+  assert.match(letter.html, /cdn\.shopify\.com\/s\/files\/dupatta\.jpg/);
+  assert.match(letter.html, /Order ID/);
+  assert.match(letter.html, /#70905-1/);
+  assert.match(letter.html, /05-12-2026/);
+
+  const transport = capture();
+  const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0], transport.deps);
+  assert.equal(note.email, 'sent');
+  assert.equal(transport.mails.length, 1);
+  assert.equal(transport.mails[0].to, 'photo.vendor@example.com');
+  assert.match(transport.mails[0].html, /cdn\.shopify\.com\/s\/files\/dupatta\.jpg/);
+  assert.match(transport.mails[0].html, /#70905-1/);
+  assert.match(transport.mails[0].text, /🛒 Order ID: #70905-1/);
+});
+
 test('Interakt session 24h error falls back to the saved vendor Template', async () => {
   const secret = 'aW50ZXJha3QtdGVtcGxhdGU=';
   const tenant = await Tenant.create({

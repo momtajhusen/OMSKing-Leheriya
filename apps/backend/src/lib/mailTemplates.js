@@ -69,6 +69,31 @@ function operationalEmail({ title, detail }) {
   };
 }
 
+/** Same layout as vendor WhatsApp: product photo, then Order ID + Order Date. */
+function vendorOrderEmail({ orderLabel, orderDate, imageUrl }) {
+  const label = String(orderLabel || '').trim() || '#ORDER';
+  const date = String(orderDate || '').trim();
+  const caption = [
+    `🛒 Order ID: ${label}`,
+    date ? `📅 Order Date: ${date}` : '',
+  ].filter(Boolean).join('\n');
+  const img = String(imageUrl || '').trim();
+  const photo = /^https?:\/\//i.test(img)
+    ? `<p style="margin:0 0 16px;"><img src="${esc(img)}" alt="Order item" width="480" style="display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #d5e4dc;" /></p>`
+    : '';
+  return {
+    subject: `OMSKing · Vendor order ${label}`,
+    text: caption,
+    html: wrap({
+      title: `Vendor order ${label}`,
+      bodyHtml: `
+        ${photo}
+        <p style="margin:0;color:#12241d;font-size:16px;line-height:1.7;font-weight:700;white-space:pre-line;">${esc(caption)}</p>
+      `,
+    }),
+  };
+}
+
 function loginUrl() {
   return loginUrlSync();
 }
@@ -153,5 +178,5 @@ function mailboxTestEmail() {
 }
 
 module.exports = {
-  accountCreatedEmail, welcomeEmail, resetOtpEmail, verifyOtpEmail, operationalEmail, companyText, mailboxTestEmail,
+  accountCreatedEmail, welcomeEmail, resetOtpEmail, verifyOtpEmail, operationalEmail, vendorOrderEmail, companyText, mailboxTestEmail,
 };
