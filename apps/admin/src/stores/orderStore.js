@@ -108,7 +108,14 @@ const useOrderStore = create((set, get) => ({
         `/orders/${encodeURIComponent(masterId)}/sub-orders/${encodeURIComponent(subOrderId)}`,
         { assignedVendor: payload.assignedVendor, price: payload.price },
       );
-      return { ...get().putOrder(data.data), telegram: data.meta?.telegram || '' };
+      return {
+        ...get().putOrder(data.data),
+        telegram: data.meta?.telegram || '',
+        email: data.meta?.email || '',
+        emailReason: data.meta?.emailReason || '',
+        whatsapp: data.meta?.whatsapp || '',
+        whatsappReason: data.meta?.whatsappReason || '',
+      };
     } catch (err) {
       return { error: apiError(err, 'Could not assign vendor') };
     }

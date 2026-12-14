@@ -124,14 +124,17 @@ function flagsOf(tenant) {
 
 function publicSettings(tenant) {
   const events = flagsOf(tenant);
+  const wa = whatsappCreds(tenant);
   return {
     botConfigured: Boolean(tenant?.settings?.notifications?.botTokenEnc),
     ownerChatId: chatIdOf(tenant?.settings?.notifications?.ownerChatId),
     gmailUser: String(tenant?.settings?.mail?.gmailUser || ''),
     mailConfigured: Boolean(tenant?.settings?.mail?.gmailUser && tenant?.settings?.mail?.gmailAppPasswordEnc),
-    whatsappTo: whatsappCreds(tenant).to,
+    whatsappTo: wa.to,
     whatsappPhoneNumberId: String(tenant?.settings?.notifications?.whatsapp?.phoneNumberId || ''),
     whatsappConfigured: whatsappReady(tenant),
+    whatsappVendorTemplate: wa.vendorTemplate,
+    whatsappVendorTemplateLang: wa.vendorTemplateLang,
     events: EVENTS.map((row) => ({
       id: row.id,
       telegram: events[row.id].telegram,
@@ -160,6 +163,8 @@ function whatsappCreds(tenant) {
     phoneNumberId: String(wa.phoneNumberId || '').trim(),
     token,
     to: String(wa.to || '').replace(/\D/g, ''),
+    vendorTemplate: String(wa.vendorTemplate || '').trim(),
+    vendorTemplateLang: String(wa.vendorTemplateLang || 'en').trim() || 'en',
   };
 }
 
@@ -210,12 +215,23 @@ function saveMailbox(tenant, body) {
 }
 
 function saveWhatsapp(tenant, body) {
-  const touched = ['whatsappPhoneNumberId', 'whatsappToken', 'whatsappTo'].some((key) => body[key] != null && String(body[key]).trim());
-  if (!touched) return;
-  tenant.settings.notifications.whatsapp = tenant.settings.notifications.whatsapp || { phoneNumberId: '', tokenEnc: '', to: '' };
+  const touched = [
+    'whatsappPhoneNumberId', 'whatsappToken', 'whatsappTo',
+    'whatsappVendorTemplate', 'whatsappVendorTemplateLang',
+  ].some((key) => body[key] != null && String(body[key]).trim() !== '');
+  // Allow clearing the template with an explicit empty string.
+  const clearTemplate = body.whatsappVendorTemplate != null && !String(body.whatsappVendorTemplate).trim();
+  if (!touched && !clearTemplate) return;
+  tenant.settings.notifications.whatsapp = tenant.settings.notifications.whatsapp || {
+    phoneNumberId: '', tokenEnc: '', to: '', vendorTemplate: '', vendorTemplateLang: 'en',
+  };
   const wa = tenant.settings.notifications.whatsapp;
   if (body.whatsappPhoneNumberId != null) wa.phoneNumberId = String(body.whatsappPhoneNumberId).trim();
   if (body.whatsappTo != null) wa.to = String(body.whatsappTo).replace(/\D/g, '');
+  if (body.whatsappVendorTemplate != null) wa.vendorTemplate = String(body.whatsappVendorTemplate).trim();
+  if (body.whatsappVendorTemplateLang != null) {
+    wa.vendorTemplateLang = String(body.whatsappVendorTemplateLang).trim() || 'en';
+  }
   const token = String(body.whatsappToken || '').trim();
   if (token) wa.tokenEnc = encryptObject({ token });
   if (!wa.phoneNumberId && !wa.to) wa.tokenEnc = '';
@@ -275,7 +291,42 @@ async function defaultMail(payload) {
   return sendMail(payload);
 }
 
-async function defaultWhatsapp({ token, to, text, imageUrl }) {
+function interaktFailMessage(json, status) {
+  const detail = String(json?.message || json?.error || json?.detail || '').trim();
+  if (/24 hours/i.test(detail)) {
+    return `${detail}. Outside the 24h session window Interakt needs an approved Template — save its name in Settings › Notifications › WhatsApp.`;
+  }
+  return detail || `WhatsApp send failed (${status || 'error'})`;
+}
+
+async function interaktPost(headers, payload) {
+  let res;
+  try {
+    res = await fetch('https://api.interakt.ai/v1/public/message/', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error('WhatsApp send failed');
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || json.result === false || !json.id) {
+    const err = new Error(interaktFailMessage(json, res.status));
+    err.interaktStatus = res.status;
+    err.interaktMessage = String(json?.message || '');
+    throw err;
+  }
+  return String(json.id);
+}
+
+function isOutsideSessionWindow(err) {
+  return /24 hours/i.test(String(err?.interaktMessage || err?.message || ''));
+}
+
+async function defaultWhatsapp({
+  token, to, text, imageUrl, templateName, templateLang, bodyValues, headerValues,
+}) {
   const { countryCode, phoneNumber } = interaktPhone(to);
   const headers = {
     Authorization: interaktAuth(token),
@@ -284,7 +335,7 @@ async function defaultWhatsapp({ token, to, text, imageUrl }) {
   const caption = String(text || '');
   const mediaUrl = String(imageUrl || '').trim();
   // Interakt expects mediaUrl inside data for Image session messages.
-  const payload = /^https?:\/\//i.test(mediaUrl)
+  const sessionPayload = /^https?:\/\//i.test(mediaUrl)
     ? {
       countryCode,
       phoneNumber,
@@ -297,24 +348,36 @@ async function defaultWhatsapp({ token, to, text, imageUrl }) {
       type: 'Text',
       data: { message: caption },
     };
-  let res;
   try {
     await fetch('https://api.interakt.ai/v1/public/track/users/', {
       method: 'POST',
       headers,
       body: JSON.stringify({ countryCode, phoneNumber }),
     });
-    res = await fetch('https://api.interakt.ai/v1/public/message/', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
   } catch {
-    throw new Error('WhatsApp send failed');
+    // Track is best-effort; message send still runs.
   }
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.result === false || !json.id) throw new Error('WhatsApp send failed');
-  return String(json.id);
+  try {
+    return await interaktPost(headers, sessionPayload);
+  } catch (err) {
+    const name = String(templateName || '').trim();
+    if (!name || !isOutsideSessionWindow(err)) throw err;
+    const template = {
+      name,
+      languageCode: String(templateLang || 'en').trim() || 'en',
+      bodyValues: Array.isArray(bodyValues) ? bodyValues.map((v) => String(v ?? '')) : [],
+    };
+    const headersForTpl = Array.isArray(headerValues)
+      ? headerValues.filter((v) => /^https?:\/\//i.test(String(v || '')))
+      : [];
+    if (headersForTpl.length) template.headerValues = headersForTpl.map(String);
+    return interaktPost(headers, {
+      countryCode,
+      phoneNumber,
+      type: 'Template',
+      template,
+    });
+  }
 }
 
 function logNotifyAttempt({ eventKey, channel, dedupeKey, status, error, duplicate }) {
@@ -412,8 +475,9 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
     }
     const mailer = deps.mailer || defaultMail;
     let email = 'skipped';
-    if (!events['NOT-002']?.email) email = 'skipped';
-    else if (!vendor?.email) email = 'skipped';
+    let emailReason = '';
+    if (!events['NOT-002']?.email) emailReason = 'off';
+    else if (!vendor?.email) emailReason = 'no_email';
     else {
       const mail = await sendEmailOnce(tenantId, {
         eventKey: 'NOT-002',
@@ -424,6 +488,7 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
         mailer,
       });
       email = mail.email;
+      emailReason = mail.reason || '';
     }
     if (events['NOT-009']?.email && emailRecipient(tenant)) {
       await sendEmailOnce(tenantId, {
@@ -437,8 +502,9 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
     }
     const phone = String(vendor?.phone || '').replace(/\D/g, '');
     let whatsapp = 'skipped';
-    if (!events['NOT-002']?.whatsapp) whatsapp = 'skipped';
-    else if (!phone) whatsapp = 'skipped';
+    let whatsappReason = '';
+    if (!events['NOT-002']?.whatsapp) whatsappReason = 'off';
+    else if (!phone) whatsappReason = 'no_phone';
     else {
       const wa = await notifyEventWhatsapp(tenantId, 'NOT-002', {
         dedupeKey: `${dedupeKey}:vendor-wa`,
@@ -446,8 +512,12 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
         imageUrl: whatsappImage,
         to: phone,
         direct: true,
+        bodyValues: [vendorOrderLabel(order, sub), vendorOrderDate(order)],
+        headerValues: whatsappImage ? [whatsappImage] : [],
+        useVendorTemplate: true,
       }, deps);
       whatsapp = wa.whatsapp;
+      whatsappReason = wa.reason || '';
     }
     await notifyEventInApp(tenantId, 'NOT-002', { dedupeKey, text });
     const ownerWhatsapp = await notifyEventWhatsapp(tenantId, 'NOT-009', {
@@ -463,7 +533,9 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
       telegram,
       reason,
       email,
+      emailReason,
       whatsapp,
+      whatsappReason,
       ownerWhatsapp: ownerWhatsapp.whatsapp,
       ownerTelegram: ownerTelegram.telegram,
     };
@@ -505,7 +577,9 @@ async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text,
   }
 }
 
-async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, direct = false, imageUrl } = {}, deps = {}) {
+async function notifyEventWhatsapp(tenantId, eventId, {
+  dedupeKey, text, to, direct = false, imageUrl, bodyValues, headerValues, useVendorTemplate = false,
+} = {}, deps = {}) {
   const tenant = await loadTenant(tenantId);
   const events = flagsOf(tenant);
   if (!events[eventId]?.whatsapp) return { whatsapp: 'skipped', reason: 'off' };
@@ -523,6 +597,10 @@ async function notifyEventWhatsapp(tenantId, eventId, { dedupeKey, text, to, dir
         to: dest,
         text,
         imageUrl,
+        templateName: useVendorTemplate ? creds.vendorTemplate : '',
+        templateLang: useVendorTemplate ? creds.vendorTemplateLang : 'en',
+        bodyValues,
+        headerValues,
       }),
     });
     return { whatsapp: sent.duplicate ? 'already_sent' : 'sent' };

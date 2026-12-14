@@ -62,6 +62,9 @@ const tenantSchema = new mongoose.Schema({
         phoneNumberId: { type: String, default: '' },
         tokenEnc: { type: String, default: '' },
         to: { type: String, default: '' },
+        /** Interakt approved template code for Vendor Order outside the 24h session window. */
+        vendorTemplate: { type: String, default: '' },
+        vendorTemplateLang: { type: String, default: 'en' },
       },
     },
     mail: {

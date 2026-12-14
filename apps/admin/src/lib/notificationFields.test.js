@@ -26,3 +26,9 @@ test('WhatsApp channel setup is Interakt, not Meta Cloud API', () => {
   assert.equal(page.includes('Phone number ID'), false);
   assert.equal(page.includes('Meta WhatsApp Cloud API'), false);
 });
+
+test('WhatsApp setup saves the vendor Order Interakt template for the 24h window', () => {
+  assert.match(page, /whatsappVendorTemplate/);
+  assert.match(page, /Vendor Order template name/);
+  assert.match(page, /whatsappVendorTemplateLang/);
+});

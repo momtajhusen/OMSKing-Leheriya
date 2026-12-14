@@ -38,6 +38,8 @@ export default function NotificationsPage() {
   const [mailConfigured, setMailConfigured] = useState(false);
   const [whatsappToken, setWhatsappToken] = useState('');
   const [whatsappTo, setWhatsappTo] = useState('');
+  const [whatsappVendorTemplate, setWhatsappVendorTemplate] = useState('');
+  const [whatsappVendorTemplateLang, setWhatsappVendorTemplateLang] = useState('en');
   const [whatsappConfigured, setWhatsappConfigured] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -55,6 +57,8 @@ export default function NotificationsPage() {
       setGmailUser(data.data?.gmailUser || '');
       setMailConfigured(Boolean(data.data?.mailConfigured));
       setWhatsappTo(data.data?.whatsappTo || '');
+      setWhatsappVendorTemplate(data.data?.whatsappVendorTemplate || '');
+      setWhatsappVendorTemplateLang(data.data?.whatsappVendorTemplateLang || 'en');
       setWhatsappConfigured(Boolean(data.data?.whatsappConfigured));
       setLoaded(true);
     }).catch((err) => {
@@ -89,6 +93,8 @@ export default function NotificationsPage() {
         gmailAppPassword: gmailAppPassword.trim(),
         whatsappToken: whatsappToken.trim(),
         whatsappTo: whatsappTo.trim(),
+        whatsappVendorTemplate: whatsappVendorTemplate.trim(),
+        whatsappVendorTemplateLang: whatsappVendorTemplateLang.trim() || 'en',
         events: Object.fromEntries(notificationSettings.map((notif) => [notif.id, notif.localSettings])),
       });
       setNotificationSettings(withSaved(data.data?.events));
@@ -100,6 +106,8 @@ export default function NotificationsPage() {
       setMailConfigured(Boolean(data.data?.mailConfigured));
       setGmailAppPassword('');
       setWhatsappTo(data.data?.whatsappTo || '');
+      setWhatsappVendorTemplate(data.data?.whatsappVendorTemplate || '');
+      setWhatsappVendorTemplateLang(data.data?.whatsappVendorTemplateLang || 'en');
       setWhatsappConfigured(Boolean(data.data?.whatsappConfigured));
       setWhatsappToken('');
       toast.success('Notification settings saved');
@@ -310,7 +318,9 @@ export default function NotificationsPage() {
             )}
             {setupTab === 'whatsapp' && (
               <>
-                <p className="text-sm text-muted-foreground">Interakt sends Vendor Order to the vendor’s phone. Other WhatsApp alerts go to the number below.</p>
+                <p className="text-sm text-muted-foreground">
+                  Interakt sends Vendor Order to the vendor’s phone. Session Image works only within 24h of the vendor messaging you — outside that window, set the approved Template name below. Other WhatsApp alerts go to the company number.
+                </p>
                 <div className="space-y-2">
                   <label className="text-sm font-medium" htmlFor="notify-wa-token">Interakt secret key</label>
                   <Input
@@ -331,6 +341,27 @@ export default function NotificationsPage() {
                     value={whatsappTo}
                     onChange={(event) => setWhatsappTo(event.target.value)}
                     placeholder="91XXXXXXXXXX"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="notify-wa-template">Vendor Order template name</label>
+                  <Input
+                    id="notify-wa-template"
+                    value={whatsappVendorTemplate}
+                    onChange={(event) => setWhatsappVendorTemplate(event.target.value)}
+                    placeholder="Approved Interakt template code, e.g. vendor_order_alert"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Body variables should be Order ID then Order Date. Image header uses the product photo URL when the template has a media header.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="notify-wa-template-lang">Template language</label>
+                  <Input
+                    id="notify-wa-template-lang"
+                    value={whatsappVendorTemplateLang}
+                    onChange={(event) => setWhatsappVendorTemplateLang(event.target.value)}
+                    placeholder="en"
                   />
                 </div>
               </>

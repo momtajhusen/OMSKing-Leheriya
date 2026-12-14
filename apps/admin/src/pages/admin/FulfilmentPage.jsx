@@ -7,6 +7,7 @@ import useOrderStore from '../../stores/orderStore';
 import { isMixedFulfilment } from '../../lib/orderSubOrders';
 import { formatINR, statusBadgeVariant } from '../../utils/format';
 import { isChannelManaged } from '../../lib/channelOrders';
+import { vendorAssignNotifyToasts } from '../../lib/vendorAssignNotify';
 import Pagination, { useClientPage } from '../../components/ui/Pagination';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
@@ -338,9 +339,7 @@ export default function FulfilmentPage() {
     if (next?.error) toast.error(next.error);
     else {
       toast.success(`${line.vendorOrderId} assigned to ${current.vendor}`);
-      if (next?.telegram === 'no_bot_token') toast('Save the Telegram bot token on Notifications');
-      if (next?.telegram === 'no_chat_id') toast('Add this vendor’s Telegram group chat id');
-      if (next?.telegram === 'failed') toast.error('Telegram did not send. The assign is saved. Assign again to retry.');
+      vendorAssignNotifyToasts(next, toast);
     }
   };
 

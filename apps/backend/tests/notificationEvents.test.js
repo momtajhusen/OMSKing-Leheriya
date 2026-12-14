@@ -520,3 +520,130 @@ test('NOT-002 defaults to WhatsApp + email on; failed notify still leaves assign
   assert.ok(failed.length >= 1);
   assert.ok(failed.every((row) => String(row.error || '').length > 0));
 });
+
+test('Interakt session 24h error falls back to the saved vendor Template', async () => {
+  const secret = 'aW50ZXJha3QtdGVtcGxhdGU=';
+  const tenant = await Tenant.create({
+    name: 'Template fallback',
+    slug: `wa-tpl-${Date.now()}`,
+    kind: 'merchant',
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Tpl Vendor',
+    nameNorm: 'tpl vendor',
+    phone: '919888877766',
+  });
+  await saveNotificationSettings(tenant._id, {
+    whatsappToken: secret,
+    whatsappTo: COMPANY_WA,
+    whatsappVendorTemplate: 'vendor_order_alert',
+    whatsappVendorTemplateLang: 'en',
+    events: {
+      'NOT-002': { telegram: false, email: false, whatsapp: true, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-TPL',
+    channelOrderNo: '80001-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    createdAt: new Date('2026-12-05T10:00:00+05:30'),
+    items: [{ name: 'Saree', sku: 'S1', qty: 1, imageUrl: 'https://cdn.shopify.com/s/files/saree.jpg' }],
+    subOrders: [{
+      id: 'SHP-TPL-1', index: 1, sku: 'S1', qty: 1, assignedVendor: 'Tpl Vendor',
+      imageUrl: 'https://cdn.shopify.com/s/files/saree.jpg',
+    }],
+  });
+  const calls = [];
+  const original = global.fetch;
+  global.fetch = async (url, opts) => {
+    const body = opts?.body;
+    calls.push({ url: String(url), body });
+    if (String(url).includes('/track/users/')) {
+      return { ok: true, status: 202, json: async () => ({ result: true }) };
+    }
+    const parsed = JSON.parse(body || '{}');
+    if (parsed.type === 'Image' || parsed.type === 'Text') {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ result: false, message: 'Please correct the following error - Customer has not messaged within last 24 hours' }),
+      };
+    }
+    if (parsed.type === 'Template') {
+      return { ok: true, status: 201, json: async () => ({ result: true, id: 'tpl-1' }) };
+    }
+    throw new Error(`unexpected ${parsed.type}`);
+  };
+  try {
+    const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
+    assert.equal(note.whatsapp, 'sent');
+  } finally {
+    global.fetch = original;
+  }
+  const messages = calls
+    .filter((call) => call.url === 'https://api.interakt.ai/v1/public/message/')
+    .map((call) => JSON.parse(call.body));
+  assert.equal(messages[0].type, 'Image');
+  assert.equal(messages[1].type, 'Template');
+  assert.equal(messages[1].template.name, 'vendor_order_alert');
+  assert.equal(messages[1].template.languageCode, 'en');
+  assert.deepEqual(messages[1].template.headerValues, ['https://cdn.shopify.com/s/files/saree.jpg']);
+  assert.deepEqual(messages[1].template.bodyValues, ['#80001-1', '05-12-2026']);
+});
+
+test('Interakt failure keeps the API message so ops know it is the 24h window', async () => {
+  const secret = 'aW50ZXJha3QtZXJyb3I=';
+  const tenant = await Tenant.create({
+    name: 'WA error detail',
+    slug: `wa-err-${Date.now()}`,
+    kind: 'merchant',
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Err Vendor',
+    nameNorm: 'err vendor',
+    phone: '919777766655',
+  });
+  await saveNotificationSettings(tenant._id, {
+    whatsappToken: secret,
+    whatsappTo: COMPANY_WA,
+    events: {
+      'NOT-002': { telegram: false, email: false, whatsapp: true, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-ERR',
+    channelOrderNo: '80002-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    items: [{ name: 'Dupatta', sku: 'D1', qty: 1 }],
+    subOrders: [{ id: 'SHP-ERR-1', index: 1, sku: 'D1', qty: 1, assignedVendor: 'Err Vendor' }],
+  });
+  const original = global.fetch;
+  global.fetch = async (url) => {
+    if (String(url).includes('/track/users/')) {
+      return { ok: true, status: 202, json: async () => ({ result: true }) };
+    }
+    return {
+      ok: false,
+      status: 400,
+      json: async () => ({ result: false, message: 'Please correct the following error - Customer has not messaged within last 24 hours' }),
+    };
+  };
+  try {
+    const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
+    assert.equal(note.whatsapp, 'failed');
+  } finally {
+    global.fetch = original;
+  }
+  const row = await NotificationDelivery.findOne({
+    tenantId: tenant._id, eventKey: 'NOT-002', channel: 'whatsapp', status: 'failed',
+  }).setOptions({ skipTenantFilter: true }).lean();
+  assert.match(String(row?.error || ''), /24 hours|template/i);
+});

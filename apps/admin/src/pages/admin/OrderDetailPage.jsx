@@ -25,6 +25,7 @@ import { amazonLabelStep, trackingOf, courierChoice, courierOptionText, labelReq
 import { openPrintHtml } from '../../lib/orderPrint';
 import { shortOrderId, shortSubOrderId } from '../../lib/orderIds';
 import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../../lib/vendorLines';
+import { vendorAssignNotifyToasts } from '../../lib/vendorAssignNotify';
 import { barcodeBars, printBarcodeLabel } from '../../lib/barcodeLabel';
 import { PACKAGE_SOURCE, packageForm, packagePayload, packageSize, packageWeight } from '../../lib/itemPackage';
 import { canEditOrder, asksShopifyPush, orderEditForm } from '../../lib/orderEdit';
@@ -536,6 +537,7 @@ export default function OrderDetailPage() {
     }
     setPicks(({ [sub.id]: _done, ...rest }) => rest);
     toast.success(`${shortSubOrderId(order, sub)} assigned to ${name || 'unassigned'}`);
+    vendorAssignNotifyToasts(next, toast);
   };
 
   const assignAll = async () => {
@@ -550,6 +552,7 @@ export default function OrderDetailPage() {
       }
       done += 1;
       setPicks(({ [sub.id]: _done, ...rest }) => rest);
+      vendorAssignNotifyToasts(next, toast);
     }
     setBusy('');
     if (done) toast.success(`${done} sub-order${done === 1 ? '' : 's'} assigned`);

@@ -981,18 +981,24 @@ async function assignSubOrder(req, res) {
   order.shopifyVendor = order.shopifyVendor || vendorName;
   if (order.fulfilmentSource !== 'Mixed') order.fulfilmentSource = 'Virtual';
   await order.save();
-  let telegram = '';
+  let notify = null;
   if (vendorName) {
     try {
       const { notifyVendorAssigned } = require('../services/notify.service');
       const note = await notifyVendorAssigned(tenantId, order, sub);
-      telegram = note.reason || note.telegram;
+      notify = {
+        telegram: note.reason || note.telegram,
+        email: note.email,
+        emailReason: note.emailReason || '',
+        whatsapp: note.whatsapp,
+        whatsappReason: note.whatsappReason || '',
+      };
     } catch {
       // Assignment is already saved — notify failure must not undo it.
-      telegram = 'failed';
+      notify = { telegram: 'failed', email: 'failed', whatsapp: 'failed' };
     }
   }
-  return successResponse(res, await decorateOne(tenantId, order), 'Sub-order assigned', 200, telegram ? { telegram } : null);
+  return successResponse(res, await decorateOne(tenantId, order), 'Sub-order assigned', 200, notify);
 }
 
 async function subOrderFor(req) {
