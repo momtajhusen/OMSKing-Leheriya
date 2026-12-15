@@ -18,6 +18,11 @@ test('Assignment page heading and loader use the new name', () => {
   assert.match(page, /<PageLoader label="Loading assignment\.\.\." \/>/);
 });
 
+test('Pack & Ship sets Packed only — Ready to Ship waits for Generate Label AWB', () => {
+  assert.match(page, /setOrderStatus\(order\.id, 'Packed'\)/);
+  assert.doesNotMatch(page, /setOrderStatus\(order\.id, 'Ready to Ship'\)/);
+});
+
 test('Assignment Order ID column shows Shopify channelOrderNo, not only OMS SHP id', () => {
   assert.match(page, /function OrderIdCell/);
   assert.match(page, /channelOrderNo/);

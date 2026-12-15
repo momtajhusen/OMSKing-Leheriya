@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import useOrderStore from '../../stores/orderStore';
 import { formatDate, formatDateTime, statusBadgeVariant } from '../../utils/format';
-import { isChannelManaged, packetIdOf, openMyntraDocument, openAmazonLabel } from '../../lib/channelOrders';
+import { isChannelManaged, isMyntraChannel, packetIdOf, openMyntraDocument, openMyntraLabelAndInvoice, openAmazonLabel, openBlankTab, setTabStatus } from '../../lib/channelOrders';
 import { canHandOver, manifestPrintHtml, pickupSlotText, shipmentMatchesCourier, shipmentStatus, splitLabelOrders, trackingOf } from '../../lib/shippingStatus';
 import { downloadCsv } from '../../lib/orderMetrics';
 import { openPrintHtml } from '../../lib/orderPrint';
@@ -266,17 +266,10 @@ export default function ShippingPage() {
 
   const openChannelLabel = async (order) => {
     const existingPacket = packetIdOf(order);
-    const labelWin = window.open(
-      'about:blank',
+    const labelWin = openBlankTab(
       existingPacket ? `omsking-myntra-label-${existingPacket}` : `omsking-myntra-label-${order.id || 'pending'}`,
+      { loadingText: 'Generating Myntra label…' },
     );
-    if (labelWin) {
-      try {
-        labelWin.document.open();
-        labelWin.document.write('<!doctype html><html><head><title>Generating Myntra label…</title><style>html,body{height:100%;margin:0;font:14px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;background:#111;color:#eee}</style></head><body><p>Generating Myntra label…</p></body></html>');
-        labelWin.document.close();
-      } catch { /* ignore */ }
-    }
     setBusy(order.id);
     try {
       let snap = {
@@ -287,6 +280,8 @@ export default function ShippingPage() {
         channelLines: order.channelLines,
       };
       if (!packetIdOf(snap)) {
+        setTabStatus(labelWin, 'Packing on Myntra (ready-to-dispatch)… this can take a minute');
+        toast.info('Myntra se packet ban raha hai — naya tab band mat karo');
         const next = await shipOnMarketplace(order.id);
         if (next?.error) {
           if (labelWin && !labelWin.closed) labelWin.close();
@@ -306,7 +301,8 @@ export default function ShippingPage() {
           return;
         }
       }
-      await openMyntraDocument(snap, 'label', { window: labelWin, print: true });
+      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
+      await openMyntraLabelAndInvoice(snap, { window: labelWin });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message);
@@ -413,8 +409,8 @@ export default function ShippingPage() {
     }
     if (order.channel === 'Amazon') {
       try {
-        await openAmazonLabel(next || order);
-        toast.success(`${order.id} label opened · AWB ${next.awb || ''}`);
+        await openAmazonLabel(next || order, { print: true });
+        toast.success(`${order.id} label printing · AWB ${next.awb || ''}`);
       } catch (err) {
         toast.error(err.message || `AWB ${next.awb} saved, but the label PDF could not open`);
       }
@@ -423,8 +419,8 @@ export default function ShippingPage() {
     }
     if (isChannelManaged(next || order)) {
       try {
-        await openMyntraDocument(next || order, 'label', { print: true });
-        toast.success(`${order.id} Myntra label printing${next.awb ? ` · AWB ${next.awb}` : ''}`);
+        await openMyntraLabelAndInvoice(next || order);
+        toast.success(`${order.id} Myntra label + invoice printing${next.awb ? ` · AWB ${next.awb}` : ''}`);
       } catch (err) {
         toast.error(err.message || 'Myntra tracking saved, but the label PDF could not open');
       }
@@ -728,7 +724,7 @@ export default function ShippingPage() {
                               <Button variant="ghost" size="sm" disabled={busy === row.id} onClick={() => markDispatched(row)}>Mark dispatched</Button>
                             </>
                           )}
-                          {isChannelManaged(row) && packetIdOf(row) && (
+                          {isMyntraChannel(row) && packetIdOf(row) && (
                             <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => openChannelLabel(row)}>
                               Print Label
                             </Button>

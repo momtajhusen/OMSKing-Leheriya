@@ -19,7 +19,9 @@ function isAmazonLabelOrder(order) {
 
 test('channelOrders opens PDF after fetch and never routes Myntra through /amazon-label', () => {
   assert.match(lib, /function openBlankTab\(name/);
-  assert.match(lib, /window\.open\('about:blank', name\)/);
+  assert.match(lib, /URL\.createObjectURL\(new Blob\(\[loadingHtml\(loadingText\)\]/ \{ type: 'text\/html' \}\)\)/);
+  assert.match(lib, /window\.open\(url, name\)/);
+  assert.match(lib, /export function setTabStatus/);
   assert.match(lib, /target\.location = url/);
   assert.doesNotMatch(lib, /noopener,noreferrer/);
   assert.match(lib, /isAmazonLabelOrder/);
@@ -34,18 +36,35 @@ test('Myntra Print Label keeps the click gesture by opening a blank tab before t
   assert.match(lib, /if \(win && !win\.closed\) win\.close\(\)/);
 });
 
-test('every live Myntra channel order is channel-managed — no Delhivery courier pick before packet', () => {
+test('Myntra and Amazon channel orders are channel-managed — no Delhivery courier pick', () => {
   assert.match(lib, /function isMyntraChannel\(order\)/);
+  assert.match(lib, /function isAmazonChannel\(order\)/);
   assert.match(lib, /function isChannelManaged\(order\)/);
-  assert.match(lib, /return isMyntraChannel\(order\)/);
+  assert.match(lib, /return isMyntraChannel\(order\) \|\| isAmazonChannel\(order\)/);
   assert.doesNotMatch(lib, /\/myntra\/i\.test\(String\(order\?\.courier \|\| ''\)\)/);
+});
+
+test('openAmazonLabel auto-prints by default like Myntra Print Label', () => {
+  assert.match(lib, /opts\.print != null \? Boolean\(opts\.print\) : true/);
+  assert.match(lib, /openPdfBlob\(data, `amazon-label-\$\{orderId\}`, win, \{ print \}\)/);
 });
 
 test('Myntra label PDF navigates the click tab to the blob then prints — not a blank embed page', () => {
   assert.match(lib, /opts\.print != null \? Boolean\(opts\.print\) : type === 'label'/);
   assert.match(lib, /target\.location = url/);
   assert.match(lib, /target\.print\(\)/);
-  assert.doesNotMatch(lib, /type="application\/pdf"/);
+});
+
+test('Myntra Print Label fetches label + invoice and prints both with the barcode sheet centered', () => {
+  assert.match(lib, /async function openMyntraLabelAndInvoice/);
+  assert.match(lib, /const packetPath = `\/integrations\/myntra\/packets\/\$\{encodeURIComponent\(packetId\)\}`/);
+  assert.match(lib, /api\.get\(`\$\{packetPath\}\/label`/);
+  assert.match(lib, /api\.get\(`\$\{packetPath\}\/invoice`/);
+  assert.match(lib, /class="sheet"/);
+  assert.match(lib, /justify-content: center/);
+  assert.match(lib, /align-items: center/);
+  assert.match(lib, /type="application\/pdf"/);
+  assert.match(lib, /window\.print\(\)/);
 });
 
 test('Amazon label path rejects Myntra and accepts Easy Ship / Amazon Shipping / Blue Dart / Maruti', () => {

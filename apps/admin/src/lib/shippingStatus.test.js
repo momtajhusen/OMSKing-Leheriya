@@ -94,7 +94,9 @@ test('the Shipping page has the Label generated tab and the Amazon label, reprin
   const lib = read('./channelOrders.js');
   assert.match(lib, /\/orders\/\$\{encodeURIComponent\(orderId\)\}\/amazon-label/);
   assert.match(lib, /isAmazonLabelOrder/);
-  assert.match(lib, /window\.open\(url, '_blank', 'noopener,noreferrer'\)/, 'PDF opens after fetch so Amazon/Myntra tabs cannot race on about:blank');
+  assert.match(lib, /target\.location = url/, 'PDF navigates the click tab to the blob after fetch');
+  assert.match(lib, /opts\.print != null \? Boolean\(opts\.print\) : true/, 'Amazon label auto-prints by default');
+  assert.doesNotMatch(lib, /noopener,noreferrer/, 'noopener would null the print window handle in Chrome');
   assert.match(lib, /Myntra documents are only for Myntra orders/);
   assert.match(lib, /not Myntra/);
 });

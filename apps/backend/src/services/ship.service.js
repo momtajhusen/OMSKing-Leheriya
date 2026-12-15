@@ -16,6 +16,7 @@ const maruti = require('../adapters/couriers/maruti');
 const shopify = require('../adapters/shopify');
 const myntra = require('../adapters/myntra');
 const { amazonEasyShipLabel } = require('./amazonLabel.service');
+const { deliveryStatusFor } = require('../lib/orderSubOrders');
 
 function skip(query) {
   return query.setOptions({ skipTenantFilter: true });
@@ -913,8 +914,15 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
   order.manifestNo = '';
   order.manifestPickupId = '';
   order.pickedUpAt = null;
-  // Back to Ready to Ship so ops can rebook — never leave Dispatched after a successful cancel.
-  if (!['Cancelled', 'Delivered'].includes(order.status)) order.status = 'Ready to Ship';
+  // Pre-label again so Ready to Ship always means AWB exists. Never leave Dispatched after cancel.
+  if (!['Cancelled', 'Delivered'].includes(order.status)) {
+    order.status = 'New';
+    (order.subOrders || []).forEach((sub) => {
+      if (sub.status === 'Cancelled') return;
+      sub.status = 'New';
+      sub.deliveryStatus = deliveryStatusFor('New');
+    });
+  }
   await order.save();
   const out = shipment._id ? (typeof shipment.toObject === 'function' ? shipment.toObject() : shipment) : {
     awb: orderAwb,

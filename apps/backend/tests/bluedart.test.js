@@ -363,7 +363,7 @@ test('cancelling a Blue Dart label calls CancelWaybill and clears the order AWB'
   assert.ok(blue.calls.some((call) => call.url.endsWith('/CancelWaybill')));
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-BD-CXL' });
   assert.equal(order.awb, '');
-  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.status, 'New');
 });
 
 test('open-shipment tracking sends Blue Dart orders to Blue Dart', async () => {

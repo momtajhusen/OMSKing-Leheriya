@@ -236,8 +236,12 @@ test('an unmapped order cannot be packed, and after mapping it can go to pack or
   assert.equal(packedView.data.subOrders[0].imageUrl, 'https://cdn.shopify.com/s/files/bandh9.jpg');
   assert.equal(packedView.data.channelLines[0].imageUrl, 'https://cdn.shopify.com/s/files/bandh9.jpg');
 
-  const packed = await call(tenant, orders.patchStatus, { params: { orderId: 'SHP-MAP-1' }, body: { status: 'Ready to Ship' } });
-  assert.equal(packed.data.status, 'Ready to Ship');
+  const packed = await call(tenant, orders.patchStatus, { params: { orderId: 'SHP-MAP-1' }, body: { status: 'Packed' } });
+  assert.equal(packed.data.status, 'Packed');
+  await assert.rejects(
+    () => call(tenant, orders.patchStatus, { params: { orderId: 'SHP-MAP-1' }, body: { status: 'Ready to Ship' } }),
+    /Ready to Ship needs a courier AWB/i,
+  );
 
   await Order.create({
     tenantId: tenant._id,

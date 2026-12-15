@@ -722,7 +722,7 @@ async function cancelLabel(req, res) {
   const before = { status: order.status, awb: order.awb || '' };
   if (order.channel === 'Amazon') {
     const { cancelAmazonLabel } = require('../services/amazonLabel.service');
-    await cancelAmazonLabel(tenantId, order.orderNo);
+    const result = await cancelAmazonLabel(tenantId, order.orderNo);
     const cleared = await findMaster(tenantId, order.orderNo);
     await recordFromReq(req, {
       tenantId,
@@ -731,9 +731,24 @@ async function cancelLabel(req, res) {
       resourceId: order._id,
       resourceDisplay: order.orderNo,
       before,
-      after: { status: cleared.status, awb: '' },
+      after: {
+        status: cleared.status,
+        awb: '',
+        cancelledOnAmazon: Boolean(result.cancelledOnAmazon),
+        cancelledInOms: true,
+        amazonStatus: result.amazonStatus || '',
+      },
     });
-    return successResponse(res, await decorateOne(tenantId, cleared), 'Amazon label cancelled in OMSKing. Easy Ship has no cancel call, so the next label moves the same Amazon package to a new pickup slot.');
+    const message = result.cancelledOnAmazon
+      ? 'Amazon already showed this Easy Ship package as canceled. OMSKing label cleared; status is New.'
+      : 'Amazon label cleared in OMSKing only — Easy Ship SP-API has no cancel-package call. Package id kept so the next Print Label reschedules the same Amazon package. Status is New.';
+    const dto = await decorateOne(tenantId, cleared);
+    return successResponse(res, {
+      ...dto,
+      cancelledOnAmazon: Boolean(result.cancelledOnAmazon),
+      cancelledInOms: true,
+      amazonCancelLimitation: result.limitation || '',
+    }, message);
   }
   const { cancelShopifyLabel } = require('../services/ship.service');
   const courierName = String(order.courier || 'Courier').trim() || 'Courier';
@@ -749,7 +764,7 @@ async function cancelLabel(req, res) {
     after: { status: cancelled.status, awb: '' },
   });
   const message = cancelledShip.shopifyWarning
-    || `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. Status is Ready to Ship. The stock reserve stays until the order itself is cancelled.`;
+    || `Label cancelled. ${courierName} AWB is cancelled and Shopify is unfulfilled. Status is New so you can book again. The stock reserve stays until the order itself is cancelled.`;
   return successResponse(res, await decorateOne(tenantId, cancelled), message);
 }
 
@@ -1131,6 +1146,16 @@ async function patchStatus(req, res) {
   if (!allowed.has(status)) throw new HttpError(400, 'Unknown status');
   if (['Packed', 'Ready to Ship'].includes(status) && (order.items || []).some((item) => !item.masterSkuId)) {
     throw new HttpError(400, 'Map the SKU before this order can be packed.');
+  }
+  // Ready to Ship means a label/AWB exists — never jump there without one.
+  if (status === 'Ready to Ship' && !String(order.awb || '').trim()) {
+    const Shipment = require('../models/Shipment');
+    const booked = await Shipment.findOne({
+      tenantId, orderNo: order.orderNo, status: 'booked',
+    }).setOptions({ skipTenantFilter: true }).lean();
+    if (!booked?.awb) {
+      throw new HttpError(400, 'Ready to Ship needs a courier AWB. Generate Label first, or set Packed until then.');
+    }
   }
   await require('../services/ship.service').assertStatusChange(tenantId, order, status);
   order.status = status;

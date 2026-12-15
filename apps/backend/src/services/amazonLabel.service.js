@@ -121,24 +121,72 @@ async function amazonBulkLabels(tenantId, orderNos, deps = {}) {
 }
 
 /**
- * Easy Ship has no cancel call: OMSKing drops the label and AWB, and keeps the Amazon package id so the next label
- * moves that same package to a new pickup slot instead of making a second one.
+ * Cancel Amazon Easy Ship label.
+ *
+ * LIMITATION (documented, not hidden): Easy Ship SP-API v2022-03-23 exposes
+ * listHandoverSlots, createScheduledPackage (/packages/bulk), getScheduledPackage,
+ * and updateScheduledPackages (reschedule only). There is NO cancel-package operation.
+ * Docs mention “cancel” in prose and a LabelCanceled status, but no endpoint cancels the package.
+ *
+ * Best available path: optionally look up the package on Amazon (status only), then clear the
+ * label in OMSKing. Amazon package id (easyShip.packageId / channelPackageId) is kept so the
+ * next Print Label reschedules that same package instead of creating a second one.
+ * cancelledOnAmazon is true only if Amazon already reports a canceled status — we never claim
+ * OMSKing cancelled it on Amazon when the API cannot.
  */
-async function cancelAmazonLabel(tenantId, orderNo) {
+async function cancelAmazonLabel(tenantId, orderNo, deps = {}) {
   const order = await amazonOrder(tenantId, orderNo);
-  if (['Dispatched', 'Delivered'].includes(order.status) || order.pickedUpAt) throw refuse('Amazon already picked up this order. The label cannot be cancelled.');
+  if (['Dispatched', 'Delivered'].includes(order.status) || order.pickedUpAt) {
+    throw refuse('Amazon already picked up this order. The label cannot be cancelled.');
+  }
   const shipment = await bookedLabel(tenantId, order.orderNo);
   if (!shipment) throw new HttpError(400, 'This order has no Amazon label to cancel.');
+
+  const limitation = 'Easy Ship SP-API v2022-03-23 has no cancel-package endpoint (only slots, schedule, get package, reschedule). Cancel cleared OMSKing only; Amazon package id kept for the next label.';
+  let cancelledOnAmazon = false;
+  let amazonStatus = '';
+  try {
+    const easy = await lazySession(tenantId, deps)();
+    const amazonOrderId = order.externalOrderId || order.orderNo;
+    const known = await easy.find(amazonOrderId);
+    if (known) {
+      amazonStatus = String(known.status || '');
+      if (/cancel/i.test(amazonStatus)) cancelledOnAmazon = true;
+      if (known.pickedUp) throw refuse(`Amazon already picked up this package (${amazonStatus || 'PickedUp'}). The label cannot be cancelled.`);
+    }
+  } catch (err) {
+    if (err instanceof HttpError || err?.terminal) throw err;
+    // Lookup failure must not block OMS clear — Amazon still has no cancel call to retry.
+  }
+
   shipment.status = 'cancelled';
   shipment.cancelledAt = new Date();
   await shipment.save();
   order.awb = '';
+  order.courier = '';
   order.labelGeneratedAt = null;
   order.handoverAt = null;
   order.manifestNo = '';
+  order.manifestPickupId = '';
   order.pickedUpAt = null;
+  // Pre-label again — Ready to Ship means AWB exists.
+  if (!['Cancelled', 'Delivered'].includes(order.status)) {
+    const { deliveryStatusFor } = require('../lib/orderSubOrders');
+    order.status = 'New';
+    (order.subOrders || []).forEach((sub) => {
+      if (sub.status === 'Cancelled') return;
+      sub.status = 'New';
+      sub.deliveryStatus = deliveryStatusFor('New');
+    });
+  }
   await order.save();
-  return shipment;
+  return {
+    shipment,
+    cancelledInOms: true,
+    cancelledOnAmazon,
+    amazonStatus,
+    limitation,
+  };
 }
 
 /** The stored Easy Ship label PDF for a reprint; Amazon is not called. */

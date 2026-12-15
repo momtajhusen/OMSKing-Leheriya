@@ -157,8 +157,18 @@ test('list Label+Inv opens the same courier pick as order details, never silent 
 
 test('list Myntra Print Label generates via RTD then prints — no courier dialog', () => {
   assert.match(page, /printMyntraLabel\(order\)/);
+  assert.match(page, /openBlankTab\(/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /openMyntraDocument\(snap, 'label', \{ window: labelWin, print: true \}\)/);
-  assert.match(page, /isChannelManaged\(order\) \|\| order\.channel === 'Amazon'/);
-  assert.match(page, /!isChannelManaged\(order\) && order\.channel !== 'Amazon'/);
+  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin \}\)/);
+  assert.match(page, /isMyntraChannel\(order\)/);
+  assert.match(page, /!isChannelManaged\(order\)/);
+});
+
+test('list Amazon Print Label books Easy Ship if needed then auto-prints — no courier dialog', () => {
+  assert.match(page, /printAmazonLabel\(order\)/);
+  assert.match(page, /isAmazonChannel\(order\)/);
+  assert.match(page, /amazonLabelStep\(order\)/);
+  assert.match(page, /amazonLabels\(\[order\.id\]\)/);
+  assert.match(page, /openAmazonLabel\(snap, \{ window: labelWin, print: true \}\)/);
+  assert.match(page, /if \(isChannelManaged\(order\)\) return/);
 });

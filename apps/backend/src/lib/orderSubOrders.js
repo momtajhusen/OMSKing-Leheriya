@@ -514,9 +514,9 @@ const PACK_STYLES = `
       font-style: normal; margin-top: 2px; letter-spacing: 0.04em; }
     .ship { flex: 1; font-size: 10px; line-height: 1.25; }
     .ship .k { font-weight: 700; margin-bottom: 2px; }
-    .track { flex-direction: column; align-items: stretch; text-align: center; padding: 4px 7px 3px; }
-    .track .who { font-size: 11px; font-weight: 700; margin-bottom: 2px; }
-    .barcode { display: inline-block; max-width: 100%; height: 36px; }
+    .track { flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4px 7px 3px; }
+    .track .who { font-size: 11px; font-weight: 700; margin-bottom: 2px; width: 100%; }
+    .barcode { display: block; margin: 0 auto; max-width: 100%; height: 36px; }
     .pay { flex: 0 0 34%; display: flex; align-items: center; justify-content: center;
       font-size: 20px; font-weight: 900; letter-spacing: 0.02em; }
     .meta { flex: 1; font-size: 9px; line-height: 1.3; }

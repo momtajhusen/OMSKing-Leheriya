@@ -196,23 +196,56 @@ async function labelPdf(creds, awb, opts = {}) {
   return pdf;
 }
 
+function indiaCalendarDay(d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+}
+
+function delhiveryErrorDetail(text) {
+  const json = parseJson(text);
+  const nested = json.error || json.Error || json.message || json.Message || json.detail || json;
+  if (typeof nested === 'string' && nested.trim()) return nested.trim();
+  const msg = nested?.message || nested?.Message || nested?.error || nested?.msg
+    || json.pickup_location || json.remark || json.remarks;
+  if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  return raw && raw !== '{}' ? raw.slice(0, 240) : '';
+}
+
 async function requestPickup(creds, opts = {}) {
   const { count } = opts;
   const token = requireToken(creds);
+  // Same name used when booking AWB — blank warehouse falls back to registered client name.
+  const pickupLocation = String(creds.pickupWarehouse || creds.clientName || '').trim();
+  if (!pickupLocation) {
+    const err = new Error('Delhivery was not called. Pickup warehouse name (or client name) is missing.');
+    err.statusCode = 400;
+    err.terminal = true;
+    throw err;
+  }
   const request = gatedRequest(creds, opts.request, httpCall);
   const pickupTime = String(opts.pickupTime || '16:00:00').trim() || '16:00:00';
+  // India day — UTC midnight would send yesterday before ~05:30 IST and Delhivery returns 400.
+  const pickupDate = String(opts.pickupDate || indiaCalendarDay()).trim() || indiaCalendarDay();
   const res = await request('POST', `${HOST}/fm/request/new/`, {
     headers: authHeaders(token),
     body: {
-      pickup_location: creds.pickupWarehouse,
-      pickup_date: new Date().toISOString().slice(0, 10),
+      pickup_location: pickupLocation,
+      pickup_date: pickupDate,
       pickup_time: pickupTime,
       expected_package_count: count,
     },
   });
   if (res.status < 200 || res.status >= 300) {
-    const err = new Error(`Delhivery pickup was not created (${res.status}).`);
-    err.statusCode = 502;
+    const detail = delhiveryErrorDetail(res.text);
+    const err = new Error(detail
+      ? `Delhivery pickup was not created (${res.status}): ${detail}`
+      : `Delhivery pickup was not created (${res.status}).`);
+    err.statusCode = res.status === 400 ? 400 : 502;
     throw err;
   }
   const json = parseJson(res.text);

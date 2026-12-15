@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
 import useOrderStore from '../../stores/orderStore';
 import { formatINR, formatDate } from '../../utils/format';
-import { isChannelManaged, packetIdOf, openMyntraDocument } from '../../lib/channelOrders';
+import { isMyntraChannel, packetIdOf, openMyntraDocument } from '../../lib/channelOrders';
 import { channelIssuesInvoice } from '../../lib/channelInvoice';
 import { downloadPdfBase64 } from '../../lib/orderPrint';
 import { downloadCsv, istDate } from '../../lib/orderMetrics';
@@ -83,7 +83,7 @@ export default function GstInvoicePage() {
   const openInvoice = async (order, { download = false } = {}) => {
     setBusy(order.id);
     try {
-      if (isChannelManaged(order)) {
+      if (isMyntraChannel(order)) {
         await openMyntraDocument(order, 'invoice');
         return;
       }
@@ -262,12 +262,12 @@ export default function GstInvoicePage() {
                       {tab === 'notes' && <TableCell className="font-mono text-xs">{creditNote}</TableCell>}
                       <TableCell className="text-right font-medium">{inr2(tax.gross)}</TableCell>
                       <TableCell>
-                        {(isChannelManaged(order) ? packetIdOf(order) : !channelIssuesInvoice(order)) && (
+                        {(isMyntraChannel(order) ? packetIdOf(order) : !channelIssuesInvoice(order)) && (
                           <div className="flex gap-1 justify-end">
                             <Button variant="ghost" size="sm" disabled={busy === order.id} onClick={() => openInvoice(order)}>
-                              {isChannelManaged(order) ? `${order.channel} invoice` : tab === 'notes' ? 'Credit note PDF' : 'PDF'}
+                              {isMyntraChannel(order) ? `${order.channel} invoice` : tab === 'notes' ? 'Credit note PDF' : 'PDF'}
                             </Button>
-                            {!isChannelManaged(order) && (
+                            {!isMyntraChannel(order) && (
                               <Button variant="ghost" size="sm" disabled={busy === order.id} onClick={() => openInvoice(order, { download: true })}>
                                 Download
                               </Button>

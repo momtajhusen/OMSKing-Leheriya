@@ -171,8 +171,12 @@ test('cancel clears the Amazon label, keeps the package id and writes an audit r
   const res = await api('POST', '/api/v1/orders/AMZ-API-C1/label/cancel', { token, json: {} });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   assert.equal(res.body.data.awb, '');
-  assert.match(res.body.message, /Easy Ship has no cancel call/);
+  assert.match(res.body.message, /OMSKing only|no cancel-package/i);
+  assert.equal(res.body.data.cancelledOnAmazon, false);
+  assert.equal(res.body.data.cancelledInOms, true);
+  assert.match(res.body.data.amazonCancelLimitation || '', /no cancel-package/);
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'AMZ-API-C1' });
+  assert.equal(order.status, 'New');
   assert.equal(order.easyShip.packageId, 'PKG-AMZ-API-C1');
   assert.equal(await AuditLog.countDocuments({ tenantId: tenant._id, action: 'order.label_cancelled', resourceDisplay: 'AMZ-API-C1' }), 1);
   const again = await api('POST', '/api/v1/orders/AMZ-API-C1/label/cancel', { token, json: {} });

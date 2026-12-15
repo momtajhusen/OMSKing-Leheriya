@@ -304,7 +304,7 @@ test('an Amazon order shows one Print Label button that books Easy Ship if neede
   assert.match(page, /amazonLabels\(\[order\.id\]\)/);
   assert.match(page, /Print Label/);
   assert.match(page, /amazonStep && \([\s\S]*?printAmazonLabel/, 'header Print Label for Amazon make or reprint');
-  assert.match(page, /openAmazonLabel\(/);
+  assert.match(page, /openAmazonLabel\(snap, \{ window: labelWin, print: true \}\)/);
   assert.match(page, /books Easy Ship if needed and opens the Amazon label PDF here/);
   assert.match(page, /to="\/shipping"/);
   assert.match(page, /canMakeLabel/, 'Amazon/Myntra label uses same staff gate as Shopify Generate Label');
@@ -315,17 +315,19 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.match(page, /printMyntraLabel/);
   assert.match(page, /Print Label/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed/);
+  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed, then prints the shipping label \(barcode centered\) and Myntra tax invoice together/);
   assert.match(page, /!channelManaged && !amazonOrder/, 'own-courier Generate Label stays off for Myntra');
-  assert.match(page, /window\.open\(\s*'about:blank'/);
-  assert.match(page, /openMyntraDocument\(snap, 'label', \{ window: labelWin, print: true \}\)/);
+  assert.match(page, /openBlankTab\(/);
+  assert.match(page, /setTabStatus\(labelWin/);
+  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin \}\)/);
   assert.doesNotMatch(page, /Ship on Myntra/);
   assert.doesNotMatch(page, /Myntra Label/);
 });
 
-test('Cancel Label stays in Actions until the courier actually picked the parcel up', () => {
-  assert.match(page, /!order\.pickedUpAt && \(/);
+test('Cancel Label stays in Actions only while AWB exists and courier has not picked up', () => {
+  assert.match(page, /Boolean\(String\(order\.awb \|\| ''\)\.trim\(\)\) && !order\.pickedUpAt/);
   assert.match(page, /Cancel Label/);
+  assert.doesNotMatch(page, /order\.awb \|\| \['Dispatched', 'Ready to Ship'\]/);
 });
 
 test('after label, order detail offers Ready to hand over and Schedule Pickup so courier is notified', () => {

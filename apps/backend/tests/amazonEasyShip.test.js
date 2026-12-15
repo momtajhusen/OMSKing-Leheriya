@@ -270,14 +270,18 @@ test('cancel clears the label in OMSKing; making it again reschedules the same A
   const first = easyShipMock();
   await amazonEasyShipLabel(tenant._id, 'AMZ-RE-1', first.deps);
 
-  const cancelled = await cancelAmazonLabel(tenant._id, 'AMZ-RE-1');
-  assert.equal(cancelled.status, 'cancelled');
+  const cancelled = await cancelAmazonLabel(tenant._id, 'AMZ-RE-1', first.deps);
+  assert.equal(cancelled.shipment.status, 'cancelled');
+  assert.equal(cancelled.cancelledInOms, true);
+  assert.equal(cancelled.cancelledOnAmazon, false, 'Easy Ship SP-API has no cancel-package call');
+  assert.match(cancelled.limitation, /no cancel-package/);
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'AMZ-RE-1' });
   assert.equal(order.awb, '');
+  assert.equal(order.status, 'New');
   assert.equal(order.labelGeneratedAt, null);
   assert.equal(order.easyShip.packageId, 'PKG-1', 'the Amazon package id stays for the next label');
   await assert.rejects(() => amazonLabelPdf(tenant._id, 'AMZ-RE-1'), /no Amazon label/);
-  await assert.rejects(() => cancelAmazonLabel(tenant._id, 'AMZ-RE-1'), /no Amazon label to cancel/);
+  await assert.rejects(() => cancelAmazonLabel(tenant._id, 'AMZ-RE-1', first.deps), /no Amazon label to cancel/);
 
   const again = easyShipMock({
     reject: { '407-AMZ-RE-1': 'A package is already scheduled for this order' },

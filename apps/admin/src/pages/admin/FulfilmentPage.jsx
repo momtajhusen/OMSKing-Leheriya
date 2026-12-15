@@ -318,7 +318,8 @@ export default function FulfilmentPage() {
       return;
     }
     setBusyKey(order.id);
-    const next = await setOrderStatus(order.id, 'Ready to Ship');
+    // Packed only — Ready to Ship is set when Generate Label stamps an AWB.
+    const next = await setOrderStatus(order.id, 'Packed');
     setBusyKey('');
     if (next?.error) toast.error(next.error);
     else toast.success(`${orderLabel(order)} packed from WH-001 Offline`);

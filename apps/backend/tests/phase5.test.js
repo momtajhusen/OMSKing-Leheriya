@@ -144,7 +144,7 @@ test('one Shopify order books one Delhivery AWB and marks Shopify fulfilled', as
   assert.equal(stillHeld.status, 'held');
   const fresh = await Order.findOne({ tenantId: tenant._id, orderNo: order.orderNo });
   assert.equal(fresh.awb, '');
-  assert.equal(fresh.status, 'Ready to Ship');
+  assert.equal(fresh.status, 'New');
 
   await releaseOrderReserve(tenant._id, fresh);
   const released = await InventoryReservation.findOne({ tenantId: tenant._id, orderRef: order.orderNo });

@@ -144,7 +144,7 @@ test('a false NDR from Pickup scheduled does not block Cancel Label', async () =
   const delhivery = delhiveryMock();
   const shopify = shopifyMock();
   await cancelShopifyLabel(tenant._id, 'S-NDR-FALSE', { deps: deps(delhivery, shopify) });
-  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).status, 'Ready to Ship');
+  assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).status, 'New');
   assert.equal((await fresh(tenant._id, 'S-NDR-FALSE')).awb, '');
 });
 
@@ -264,7 +264,7 @@ test('Ready to hand over + Schedule Pickup still allows Cancel Label until couri
   await cancelShopifyLabel(tenant._id, 'S-HANDOVER-CXL', { deps: deps(delhivery, foreign) });
   const order = await fresh(tenant._id, 'S-HANDOVER-CXL');
   assert.equal(order.awb, '');
-  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.status, 'New');
   assert.equal(order.handoverAt, null);
   assert.equal(order.manifestNo, '');
   assert.equal(order.manifestPickupId, '');
@@ -295,7 +295,7 @@ test('a cancel that fails at Shopify can be retried without cancelling the AWB t
   await cancelShopifyLabel(tenant._id, 'S-5', { deps: deps(delhivery, shopify) });
   assert.equal(delhivery.calls.filter((call) => call.url.includes('/api/p/edit')).length, 1);
   assert.equal((await Shipment.findOne({ tenantId: tenant._id, orderNo: 'S-5' })).status, 'cancelled');
-  assert.equal((await fresh(tenant._id, 'S-5')).status, 'Ready to Ship');
+  assert.equal((await fresh(tenant._id, 'S-5')).status, 'New');
 });
 
 const bluedartCancelCreds = {
@@ -348,7 +348,7 @@ test('cancel finds Bluedart AWB on the order even when shipment courier is a dis
   const order = await fresh(tenant._id, 'S-BD-ORPHAN');
   assert.equal(order.awb, '');
   assert.equal(order.courier, '');
-  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.status, 'New');
   assert.equal((await Shipment.findOne({ tenantId: tenant._id, orderNo: 'S-BD-ORPHAN' })).status, 'cancelled');
 });
 
@@ -369,7 +369,7 @@ test('cancel clears order AWB when shipment row is missing but order still shows
   const order = await fresh(tenant._id, 'S-BD-ONLY');
   assert.equal(order.awb, '');
   assert.equal(order.courier, '');
-  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.status, 'New');
 });
 
 test('cancel with no AWB anywhere says so clearly, not a false courier-list message alone', async () => {

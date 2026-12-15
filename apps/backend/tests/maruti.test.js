@@ -363,7 +363,7 @@ test('cancelling a Shree Maruti label calls cancel and clears the order AWB', as
   assert.ok(mock.calls.some((call) => call.url.endsWith('/orders/cancel/bulk')));
   const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-SM-CXL' });
   assert.equal(order.awb, '');
-  assert.equal(order.status, 'Ready to Ship');
+  assert.equal(order.status, 'New');
 });
 
 test('open-shipment tracking matches Shree Maruti by display name and code', async () => {
