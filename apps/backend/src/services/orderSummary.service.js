@@ -277,4 +277,57 @@ function buildOrderSummary(orders, {
   };
 }
 
-module.exports = { buildOrderSummary, customRange, dayKey, netSales, grossSales, refundsByOrder };
+/** Always keep Shopify / Amazon / Myntra card slots when that channel has orders or is connected. */
+const DASHBOARD_CORE_CHANNELS = Object.freeze([
+  { id: 'shopify', label: 'Shopify' },
+  { id: 'amazon', label: 'Amazon' },
+  { id: 'myntra', label: 'Myntra' },
+]);
+
+/**
+ * Dashboard channel cards follow the client mockup (Shopify + Amazon + Myntra).
+ * A flaky / stale connection must not drop a core channel that still has orders.
+ */
+function mergeDashboardSeries(serverSeries = [], clientSeries = [], orderLabels = []) {
+  const labels = new Set(
+    [...(orderLabels || [])]
+      .map((label) => String(label || '').trim())
+      .filter(Boolean),
+  );
+  const byId = new Map();
+  [...(serverSeries || []), ...(clientSeries || [])].forEach((entry) => {
+    const id = String(entry?.id || '').toLowerCase();
+    if (!id) return;
+    byId.set(id, { id, label: entry.label || id });
+  });
+  DASHBOARD_CORE_CHANNELS.forEach((core) => {
+    if (byId.has(core.id)) return;
+    if (labels.has(core.label)) byId.set(core.id, { ...core });
+  });
+  const out = [];
+  const seen = new Set();
+  DASHBOARD_CORE_CHANNELS.forEach((core) => {
+    const entry = byId.get(core.id);
+    if (!entry) return;
+    out.push(entry);
+    seen.add(core.id);
+  });
+  [...(serverSeries || []), ...(clientSeries || [])].forEach((entry) => {
+    const id = String(entry?.id || '').toLowerCase();
+    if (!id || seen.has(id)) return;
+    out.push({ id, label: entry.label || id });
+    seen.add(id);
+  });
+  return out;
+}
+
+module.exports = {
+  buildOrderSummary,
+  customRange,
+  dayKey,
+  netSales,
+  grossSales,
+  refundsByOrder,
+  DASHBOARD_CORE_CHANNELS,
+  mergeDashboardSeries,
+};

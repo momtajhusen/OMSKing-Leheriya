@@ -34,11 +34,17 @@ test('Myntra Print Label keeps the click gesture by opening a blank tab before t
   assert.match(lib, /if \(win && !win\.closed\) win\.close\(\)/);
 });
 
-test('Myntra without a packet uses own-courier Generate Label, not Myntra Print Label', () => {
+test('every live Myntra channel order is channel-managed — no Delhivery courier pick before packet', () => {
   assert.match(lib, /function isMyntraChannel\(order\)/);
-  assert.match(lib, /if \(!isMyntraChannel\(order\)\) return false/);
-  assert.match(lib, /packetIdOf\(order\)/);
-  assert.match(lib, /\/myntra\/i\.test\(String\(order\?\.courier \|\| ''\)\)/);
+  assert.match(lib, /function isChannelManaged\(order\)/);
+  assert.match(lib, /return isMyntraChannel\(order\)/);
+  assert.doesNotMatch(lib, /\/myntra\/i\.test\(String\(order\?\.courier \|\| ''\)\)/);
+});
+
+test('Myntra label PDF auto-prints in the click tab after generate', () => {
+  assert.match(lib, /opts\.print != null \? Boolean\(opts\.print\) : type === 'label'/);
+  assert.match(lib, /window\.print\(\)/);
+  assert.match(lib, /type="application\/pdf"/);
 });
 
 test('Amazon label path rejects Myntra and accepts Easy Ship / Amazon Shipping / Blue Dart / Maruti', () => {

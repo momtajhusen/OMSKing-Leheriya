@@ -265,21 +265,41 @@ export default function ShippingPage() {
   };
 
   const openChannelLabel = async (order) => {
-    const snap = {
-      id: order.id,
-      orderNo: order.orderNo,
-      channel: order.channel,
-      source: order.source,
-      channelLines: order.channelLines,
-    };
-    const packetId = packetIdOf(snap);
+    const existingPacket = packetIdOf(order);
     const labelWin = window.open(
       'about:blank',
-      packetId ? `omsking-myntra-label-${packetId}` : `omsking-myntra-label-${order.id || 'pending'}`,
+      existingPacket ? `omsking-myntra-label-${existingPacket}` : `omsking-myntra-label-${order.id || 'pending'}`,
     );
     setBusy(order.id);
     try {
-      await openMyntraDocument(snap, 'label', { window: labelWin });
+      let snap = {
+        id: order.id,
+        orderNo: order.orderNo,
+        channel: order.channel,
+        source: order.source,
+        channelLines: order.channelLines,
+      };
+      if (!packetIdOf(snap)) {
+        const next = await shipOnMarketplace(order.id);
+        if (next?.error) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error(next.error);
+          return;
+        }
+        snap = {
+          id: next.id || order.id,
+          orderNo: next.orderNo || order.orderNo,
+          channel: next.channel || order.channel,
+          source: next.source || order.source,
+          channelLines: next.channelLines || order.channelLines,
+        };
+        if (!packetIdOf(snap)) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error('Myntra ready-to-dispatch did not return a packet id. Sync the order and try again.');
+          return;
+        }
+      }
+      await openMyntraDocument(snap, 'label', { window: labelWin, print: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message);
@@ -396,8 +416,8 @@ export default function ShippingPage() {
     }
     if (isChannelManaged(next || order)) {
       try {
-        await openMyntraDocument(next || order, 'label');
-        toast.success(`${order.id} Myntra label opened${next.awb ? ` · AWB ${next.awb}` : ''}`);
+        await openMyntraDocument(next || order, 'label', { print: true });
+        toast.success(`${order.id} Myntra label printing${next.awb ? ` · AWB ${next.awb}` : ''}`);
       } catch (err) {
         toast.error(err.message || 'Myntra tracking saved, but the label PDF could not open');
       }

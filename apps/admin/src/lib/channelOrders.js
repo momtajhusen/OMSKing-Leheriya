@@ -4,10 +4,12 @@ export function isMyntraChannel(order) {
   return order?.channel === 'Myntra' && ['channel_api', 'channel_push'].includes(order?.source);
 }
 
-/** True only when this Myntra order actually ships on Myntra logistics (packet / Myntra courier). */
+/**
+ * Myntra PPMP always uses Myntra's own label PDF (RTD + packet) — never Delhivery/courier pick.
+ * True for every live Myntra channel order, even before packetId / SFX_HL AWB exists.
+ */
 export function isChannelManaged(order) {
-  if (!isMyntraChannel(order)) return false;
-  return Boolean(packetIdOf(order)) || /myntra/i.test(String(order?.courier || ''));
+  return isMyntraChannel(order);
 }
 
 export function packetIdOf(order) {
@@ -54,12 +56,37 @@ function openBlankTab(name) {
   return win;
 }
 
+function escapeHtmlAttr(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[char]));
+}
+
 /** Put a fetched PDF into a tab opened on click (or open a named tab if none). */
-async function openPdfBlob(data, filename, win) {
+async function openPdfBlob(data, filename, win, { print = false } = {}) {
   assertPdfBlob(data, filename || 'label');
   const url = URL.createObjectURL(data);
   const name = String(filename || 'omsking-label').replace(/[^\w.-]+/g, '-');
-  if (win && !win.closed) {
+  const title = escapeHtmlAttr(name);
+  if (print && win && !win.closed) {
+    // Embed + auto print — same gesture tab; not a silent download.
+    win.document.open();
+    win.document.write(`<!doctype html><html><head><title>${title}</title>
+<style>html,body{margin:0;height:100%}embed{border:0;width:100%;height:100%}</style>
+</head><body>
+<embed type="application/pdf" src="${url}"/>
+<script>
+(function () {
+  function go() { try { window.focus(); window.print(); } catch (e) {} }
+  setTimeout(go, 600);
+})();
+</script></body></html>`);
+    win.document.close();
+  } else if (win && !win.closed) {
     win.location = url;
   } else {
     const opened = window.open(url, name);
@@ -72,6 +99,9 @@ async function openPdfBlob(data, filename, win) {
       document.body.appendChild(link);
       link.click();
       link.remove();
+    } else if (print) {
+      // Best-effort: PDF viewer tab — print after it settles.
+      setTimeout(() => { try { opened.focus(); opened.print(); } catch { /* ignore */ } }, 800);
     }
   }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -89,7 +119,7 @@ async function blobErrorMessage(err, fallback) {
   return message;
 }
 
-/** Opens Myntra's own shipping label or tax invoice PDF for the order's packet. */
+/** Opens Myntra's own shipping label or tax invoice PDF for the order's packet. Labels auto-print. */
 export async function openMyntraDocument(order, type, opts = {}) {
   if (String(order?.channel || '') !== 'Myntra') {
     throw new Error('Myntra documents are only for Myntra orders.');
@@ -98,11 +128,12 @@ export async function openMyntraDocument(order, type, opts = {}) {
   if (!packetId) throw new Error('Myntra has not created a packet for this order yet');
   // Prefer a window opened on the click gesture (printMyntraLabel); else open one now.
   const win = opts.window || openBlankTab(`omsking-myntra-${type}-${packetId}`);
+  const print = opts.print != null ? Boolean(opts.print) : type === 'label';
   try {
     const { data } = await api.get(`/integrations/myntra/packets/${encodeURIComponent(packetId)}/${type}`, {
       responseType: 'blob',
     });
-    await openPdfBlob(data, `myntra-${type}-${packetId}`, win);
+    await openPdfBlob(data, `myntra-${type}-${packetId}`, win, { print });
   } catch (err) {
     if (win && !win.closed) win.close();
     throw new Error(await blobErrorMessage(err, `Could not open the Myntra ${type}`));

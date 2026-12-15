@@ -22,7 +22,7 @@ import { ShoppingCart, Filter, RefreshCw, Download, Search, FileText, Eye, Rotat
 import { usePermissions } from '../../hooks/usePermissions';
 import { PERMISSIONS } from '../../constants/permissions';
 import { isChannelManaged, isMyntraChannel, packetIdOf, openMyntraDocument, syncAllChannelOrders, pullOrdersNow } from '../../lib/channelOrders';
-import { isMyntraHyperlocal } from '../../lib/myntraHyperlocal';
+import { myntraAlertTags, isMyntraManagedTag } from '../../lib/myntraHyperlocal';
 import { channelIssuesInvoice } from '../../lib/channelInvoice';
 import { downloadCsv, istDate } from '../../lib/orderMetrics';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
@@ -183,6 +183,7 @@ export default function OrdersPage() {
   const bookReversePickup = useOrderStore((s) => s.bookReversePickup);
   const setStatus = useOrderStore((s) => s.setStatus);
   const queueLabelJob = useOrderStore((s) => s.queueLabelJob);
+  const shipOnMarketplace = useOrderStore((s) => s.shipOnMarketplace);
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkBusy, setBulkBusy] = useState('');
   const [reverseFor, setReverseFor] = useState(null);
@@ -381,12 +382,60 @@ export default function OrdersPage() {
     }
   };
 
+  /** Myntra: RTD if needed, then packet label PDF + browser print — no courier pick. */
+  const printMyntraLabel = async (order) => {
+    const existingPacket = packetIdOf(order);
+    const labelWin = window.open(
+      'about:blank',
+      existingPacket ? `omsking-myntra-label-${existingPacket}` : `omsking-myntra-label-${order.id || 'pending'}`,
+    );
+    setLabelBusy(true);
+    try {
+      let snap = {
+        id: order.id,
+        orderNo: order.orderNo,
+        channel: order.channel,
+        source: order.source,
+        channelLines: order.channelLines,
+      };
+      if (!packetIdOf(snap)) {
+        const next = await shipOnMarketplace(order.id);
+        if (next?.error) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error(next.error);
+          return;
+        }
+        snap = {
+          id: next.id || order.id,
+          orderNo: next.orderNo || order.orderNo,
+          channel: next.channel || order.channel,
+          source: next.source || order.source,
+          channelLines: next.channelLines || order.channelLines,
+        };
+        if (!packetIdOf(snap)) {
+          if (labelWin && !labelWin.closed) labelWin.close();
+          toast.error('Myntra ready-to-dispatch did not return a packet id. Sync the order and try again.');
+          return;
+        }
+        toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
+      }
+      await openMyntraDocument(snap, 'label', { window: labelWin, print: true });
+    } catch (err) {
+      if (labelWin && !labelWin.closed) labelWin.close();
+      toast.error(err.message || 'Could not print the Myntra label');
+    } finally {
+      setLabelBusy(false);
+    }
+  };
+
   const openOrder = (order) => {
     saveOrdersListScroll();
     navigate(`/orders/${encodeURIComponent(order.id)}`);
   };
 
   const openLabelInvoice = (order) => {
+    // Amazon / Shopify own-courier only — Myntra uses printMyntraLabel (no courier dialog).
+    if (isChannelManaged(order) || order.channel === 'Amazon') return;
     setLabelFor(order);
     setCourierCode('');
     setLabelAwb('');
@@ -650,9 +699,9 @@ export default function OrdersPage() {
                       {(order.subOrders || []).length > 1 && (
                         <div className="text-[11px] text-muted-foreground">{order.subOrders.length} sub-orders</div>
                       )}
-                      {(order.tags || []).length > 0 && (
+                      {(order.tags || []).filter((tag) => !isMyntraManagedTag(tag)).length > 0 && (
                         <div className="mt-1 flex flex-wrap gap-1">
-                          {order.tags.map((tag) => (
+                          {order.tags.filter((tag) => !isMyntraManagedTag(tag)).map((tag) => (
                             <Badge key={tag} variant="secondary" className="rounded-sm px-1.5 py-0 text-[10px] font-normal">
                               {tag}
                             </Badge>
@@ -666,13 +715,16 @@ export default function OrdersPage() {
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline">{order.channel}</Badge>
-                      {isMyntraHyperlocal(order) && (
-                        <div className="mt-1">
-                          <Badge className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600" title="Myntra MNOW immediate dispatch">
-                            Hyperlocal Order
+                      {myntraAlertTags(order).map((tag) => (
+                        <div key={tag} className="mt-1">
+                          <Badge
+                            className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600"
+                            title={tag === 'Hyperlocal Order' ? 'Myntra MNOW / preferredExpressTag' : 'Myntra tagloopRequired'}
+                          >
+                            {tag}
                           </Badge>
                         </div>
-                      )}
+                      ))}
                       {shipWarehouseTag(order) && (
                         <div className="mt-1 text-[11px] text-muted-foreground" title={shipWarehouseTag(order).title}>
                           from {shipWarehouseTag(order).code}
@@ -737,6 +789,20 @@ export default function OrdersPage() {
                           >
                             <Printer className="w-3 h-3 mr-1" />
                             Label+Inv
+                          </Button>
+                        )}
+                        {(can(PERMISSIONS.SHIPPING_GENERATE) || can(PERMISSIONS.ORDERS_EDIT))
+                          && isChannelManaged(order)
+                          && (packetIdOf(order) || !['Cancelled', 'Delivered', 'Returned'].includes(order.status)) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={labelBusy}
+                            onClick={() => printMyntraLabel(order)}
+                            title="Generate Myntra label (RTD if needed) and print"
+                          >
+                            <Printer className="w-3 h-3 mr-1" />
+                            {labelBusy ? 'Printing…' : 'Print Label'}
                           </Button>
                         )}
                         {can(PERMISSIONS.FINANCE_VIEW) && !channelIssuesInvoice(order) && (

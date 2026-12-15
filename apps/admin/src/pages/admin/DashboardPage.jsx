@@ -161,7 +161,15 @@ export default function DashboardPage() {
       <div className="kpi-grid">
         <KpiCard label="New Orders" value={stats.newOrders} icon={ShoppingCart} tone="emerald" onClick={() => setActiveTab('New')} />
         {stats.channels.map((row) => (
-          <KpiCard key={`new-${row.channel}`} label={`New Orders · ${row.channel}`} value={row.newOrders || 0} icon={ShoppingCart} tone="emerald" onClick={() => navigate(ordersChannelPath(row.channel))} />
+          <KpiCard
+            key={`new-${row.channel}`}
+            label={`New · ${row.channel}`}
+            title={`New Orders · ${row.channel}`}
+            value={row.newOrders || 0}
+            icon={ShoppingCart}
+            tone="emerald"
+            onClick={() => navigate(ordersChannelPath(row.channel))}
+          />
         ))}
         <KpiCard label="Return issues" value={stats.returns} icon={RotateCcw} tone="rose" onClick={() => navigate('/returns')} />
       </div>

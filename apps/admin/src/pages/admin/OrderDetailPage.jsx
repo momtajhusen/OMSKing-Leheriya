@@ -19,7 +19,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { PERMISSIONS } from '../../constants/permissions';
 import { FileText, Printer, ArrowLeft, Store, RotateCcw, CheckCircle, Pencil, RefreshCw, ChevronDown } from 'lucide-react';
 import { isChannelManaged, packetIdOf, openMyntraDocument, openAmazonLabel } from '../../lib/channelOrders';
-import { isMyntraHyperlocal } from '../../lib/myntraHyperlocal';
+import { myntraAlertTags, isMyntraManagedTag } from '../../lib/myntraHyperlocal';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
 import { amazonLabelStep, trackingOf, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote } from '../../lib/shippingStatus';
 import { openPrintHtml } from '../../lib/orderPrint';
@@ -410,7 +410,7 @@ export default function OrderDetailPage() {
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      await openMyntraDocument(snap, 'label', { window: labelWin });
+      await openMyntraDocument(snap, 'label', { window: labelWin, print: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message || 'Could not open the Myntra label');
@@ -655,16 +655,20 @@ export default function OrderDetailPage() {
               <Badge variant={statusBadgeVariant(order.status)}>{order.status}</Badge>
             )}
             <Badge variant="outline">{order.channel}</Badge>
-            {(order.tags || []).map((tag) => (
+            {(order.tags || []).filter((tag) => !isMyntraManagedTag(tag)).map((tag) => (
               <Badge key={tag} variant="secondary" className="rounded-sm font-normal">
                 {tag}
               </Badge>
             ))}
-            {isMyntraHyperlocal(order) && (
-              <Badge className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600" title="Myntra MNOW immediate dispatch">
-                Hyperlocal Order
+            {myntraAlertTags(order).map((tag) => (
+              <Badge
+                key={tag}
+                className="rounded-sm border-transparent bg-red-600 text-white hover:bg-red-600"
+                title={tag === 'Hyperlocal Order' ? 'Myntra MNOW / preferredExpressTag' : 'Myntra tagloopRequired'}
+              >
+                {tag}
               </Badge>
-            )}
+            ))}
             {shipWarehouseTag(order) && (
               <span className="text-xs text-muted-foreground" title={shipWarehouseTag(order).title}>
                 Ships from {shipWarehouseTag(order).code}

@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { buildOrderSummary } = require('../src/services/orderSummary.service');
+const { buildOrderSummary, mergeDashboardSeries } = require('../src/services/orderSummary.service');
 
 describe('order summary', () => {
   it('counts a dashboard from order rows without returning the whole book', () => {
@@ -172,5 +172,25 @@ describe('order summary', () => {
 
     const invalid = buildOrderSummary(orders, { days: 'all', from: 'nope', to: '2026-02-31', series, tzOffset: 0 });
     assert.equal(invalid.total, 5);
+  });
+
+  it('keeps Shopify dashboard cards when orders exist but the connection is missing from the client list', () => {
+    const series = mergeDashboardSeries(
+      [{ id: 'myntra', label: 'Myntra' }, { id: 'amazon', label: 'Amazon' }],
+      [{ id: 'myntra', label: 'Myntra' }, { id: 'amazon', label: 'Amazon' }],
+      ['Shopify', 'Myntra', 'Amazon', 'Shopify'],
+    );
+    assert.deepEqual(series.map((entry) => entry.label), ['Shopify', 'Amazon', 'Myntra']);
+
+    const now = new Date().toISOString();
+    const orders = [
+      { id: 'S1', status: 'New', total: 500, channel: 'Shopify', createdAt: now, items: [], subOrders: [] },
+      { id: 'M1', status: 'New', total: 100, channel: 'Myntra', createdAt: now, items: [], subOrders: [] },
+      { id: 'A1', status: 'Delivered', total: 80, channel: 'Amazon', createdAt: now, items: [], subOrders: [] },
+    ];
+    const summary = buildOrderSummary(orders, { channel: 'all', days: 'all', series, tzOffset: 0 });
+    assert.equal(summary.channels.length, 3);
+    assert.equal(summary.channels.find((row) => row.channel === 'Shopify').newOrders, 1);
+    assert.equal(summary.channels.find((row) => row.channel === 'Shopify').revenue, 500);
   });
 });

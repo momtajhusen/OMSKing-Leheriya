@@ -259,6 +259,58 @@ test('Myntra MNOW / SFX_HL tracking is marked Hyperlocal', () => {
   }]);
   assert.equal(mapped.hyperlocal, true);
   assert.equal(mapped.awb, 'MYSFXHL1000929078');
+  assert.deepEqual(mapped.tags, ['Hyperlocal Order']);
+});
+
+test('Myntra preferredExpressTag MNOW and tagloopRequired become OMS tags from API only', () => {
+  const mnow = mapMyntraOrder('100553676072', [{
+    receiverName: 'Buyer',
+    address: 'Street',
+    city: 'Delhi',
+    zipcode: '110001',
+    paymentMethod: 'cod',
+    sellerOrderId: 'S-MNOW',
+    orderLineEntries: [{
+      orderLineId: 'S-MNOW-L0',
+      sku: 'LEH-MNOW',
+      quantity: 1,
+      mrp: 1999,
+      lineFinalAmount: 1999,
+      status_code: 'WP',
+      createdOn: '14-12-2026 10:00:00',
+      preferredExpressTag: { MNOW: 'Delivery in 2 hrs' },
+      tagloopRequired: false,
+    }],
+  }]);
+  assert.equal(mnow.hyperlocal, true);
+  assert.deepEqual(mnow.tags, ['Hyperlocal Order']);
+
+  const tagLoop = mapMyntraOrder('100553676073', [{
+    receiverName: 'Buyer',
+    address: 'Street',
+    city: 'Delhi',
+    zipcode: '110001',
+    paymentMethod: 'cod',
+    sellerOrderId: 'S-TL',
+    trackingNumber: 'MYEC999',
+    orderLineEntries: [{
+      orderLineId: 'S-TL-L0',
+      sku: 'LEH-TL',
+      quantity: 1,
+      mrp: 1999,
+      lineFinalAmount: 1999,
+      status_code: 'WP',
+      createdOn: '14-12-2026 10:00:00',
+      tagloopRequired: true,
+      preferredExpressTag: {},
+    }],
+  }]);
+  assert.equal(tagLoop.hyperlocal, false);
+  assert.deepEqual(tagLoop.tags, ['Tag Loop Required']);
+
+  const plain = mapMyntraOrder('100553676074', [detail('S-PLAIN', [{ sku: 'LEH-P', status_code: 'WP' }])]);
+  assert.equal(plain.hyperlocal, false);
+  assert.deepEqual(plain.tags, []);
 });
 
 test('tight pack SLA or shipBy equal to createdOn is NOT Hyperlocal without SFX_HL / MNOW', () => {

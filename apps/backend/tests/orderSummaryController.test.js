@@ -10,3 +10,8 @@ test('orderSummary builds settledOrderNos from desk data, not a missing rows bin
   assert.match(block, /settledOrderNos = data\.filter/);
   assert.doesNotMatch(block, /settledOrderNos = rows\.filter/);
 });
+
+test('orderSummary merges Shopify/Amazon/Myntra card series from orders so a stale connection cannot hide cards', () => {
+  assert.match(block, /mergeDashboardSeries/);
+  assert.match(block, /data\.map\(\(row\) => row\.channel\)/);
+});

@@ -10,7 +10,9 @@ const { toOrderDto } = require('../lib/orderDto');
 const { warehouseResolver } = require('../services/channelWarehouse.service');
 const { imagesBySku, imageForSku, paintOrder } = require('../lib/catalogImages');
 const { applyDeskRules, stockPools, OPEN } = require('../services/orderDesk.service');
-const { buildOrderSummary, customRange, dayKey } = require('../services/orderSummary.service');
+const {
+  buildOrderSummary, customRange, dayKey, mergeDashboardSeries,
+} = require('../services/orderSummary.service');
 const { SHIPPING_TABS, ON_THE_WAY, shippingTab } = require('../lib/orderTabs');
 const { vendorContact, labelHtml, labelInvoiceHtml, invoiceHtml, deliveryStatusFor, escapeHtml } = require('../lib/orderSubOrders');
 const { vendorByName, scopedVendorNames } = require('./vendors.controller');
@@ -354,24 +356,24 @@ async function orderSummary(req, res) {
   if (names && !names.length) return successResponse(res, empty, 'Order summary');
   let data = (await deskSnapshot(tenantId, names)).map((row) => scopeToVendor(row, names));
   const serverSeries = await connectedOrderSeries(tenantId);
-  if (req.query.connected != null && String(req.query.connected) !== '') {
-    const connectedQ = String(req.query.connected).trim();
-    if (connectedQ === '__none__' && !serverSeries.length) {
-      data = [];
-    } else {
-      // Prefer DB-connected labels so a stale client list cannot hide Amazon/Myntra.
-      const allowed = new Set(
-        serverSeries.length
-          ? serverSeries.map((entry) => entry.label)
-          : connectedQ.split(',').map((name) => name.trim()).filter(Boolean),
-      );
-      data = data.filter((row) => allowed.has(row.channel));
-    }
-  }
   const ids = String(req.query.channelIds || '').split(',').map((item) => item.trim()).filter(Boolean);
   const labels = String(req.query.channelLabels || '').split(',').map((item) => item.trim()).filter(Boolean);
   const clientSeries = ids.map((id, index) => ({ id, label: labels[index] || id }));
-  const series = serverSeries.length ? serverSeries : clientSeries;
+  // Keep Shopify/Amazon/Myntra cards when those orders exist — a stale connection must not blank the row.
+  const series = mergeDashboardSeries(
+    serverSeries,
+    clientSeries,
+    data.map((row) => row.channel),
+  );
+  if (req.query.connected != null && String(req.query.connected) !== '') {
+    const connectedQ = String(req.query.connected).trim();
+    if (connectedQ === '__none__' && !series.length) {
+      data = [];
+    } else {
+      const allowed = new Set(series.map((entry) => entry.label));
+      data = data.filter((row) => allowed.has(row.channel));
+    }
+  }
   const returnRows = await CustomerReturn.find({ tenantId }).select('orderNo status refundStatus refundAmount').setOptions({ skipTenantFilter: true }).lean();
   const voided = (row) => row.channel === 'Shopify' && row.sourceOrderData?.financial_status === 'voided';
   const settledOrderNos = data.filter((row) => isPaid(row) || voided(row)).map((row) => row.orderNo);

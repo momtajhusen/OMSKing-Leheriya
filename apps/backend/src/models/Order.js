@@ -149,6 +149,8 @@ const orderSchema = new mongoose.Schema({
       qty: Number,
       packByTime: Date,
       shipByTime: Date,
+      tagloopRequired: { type: Boolean, default: false },
+      preferredExpressTag: { type: String, default: '' },
     }, { _id: false })],
     default: [],
   },

@@ -12,7 +12,7 @@ const ICON_TONES = {
   slate: 'from-slate-500 to-slate-700',
 };
 
-function KpiCard({ label, value, delta, icon: Icon, tone = 'blue', className, onClick, ...props }) {
+function KpiCard({ label, value, delta, icon: Icon, tone = 'blue', className, onClick, title, ...props }) {
   const getDeltaColor = (delta) => {
     if (delta > 0) return 'text-green-500 dark:text-green-400';
     if (delta < 0) return 'text-red-500 dark:text-red-400';
@@ -38,6 +38,7 @@ function KpiCard({ label, value, delta, icon: Icon, tone = 'blue', className, on
         onClick && 'cursor-pointer',
         className
       )}
+      title={title}
       {...props}
     >
       {/* Subtle gradient background effect */}
@@ -45,7 +46,7 @@ function KpiCard({ label, value, delta, icon: Icon, tone = 'blue', className, on
       
       <div className="relative flex items-center justify-between gap-1.5 sm:gap-2">
         <div className="min-w-0 flex-1">
-          <p className="mb-0.5 text-[9px] sm:text-[10px] font-semibold uppercase leading-tight tracking-wide text-muted-foreground line-clamp-1">{label}</p>
+          <p className="mb-0.5 text-[9px] sm:text-[10px] font-semibold uppercase leading-tight tracking-wide text-muted-foreground line-clamp-2" title={title || label}>{label}</p>
           <p className="break-words text-base sm:text-lg font-bold leading-tight tracking-tight text-foreground">{value}</p>
           {delta !== undefined && (
             <div className={cn('mt-1.5 sm:mt-2 flex items-center text-[10px] sm:text-sm font-medium', getDeltaColor(delta))}>

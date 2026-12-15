@@ -11,8 +11,8 @@ test('the order list shows the original channel order id with the OMS id under i
 
 test('Shopify order tags render under the OMS id on the list', () => {
   const cell = page.slice(page.indexOf('<TableCell className="font-medium">'), page.indexOf('</TableCell>', page.indexOf('<TableCell className="font-medium">')));
-  assert.match(cell, /\(order\.tags \|\| \[\]\)\.length/);
-  assert.match(cell, /order\.tags\.map\(\(tag\)/);
+  assert.match(cell, /\(order\.tags \|\| \[\]\)\.filter\(\(tag\) => !isMyntraManagedTag\(tag\)\)\.length/);
+  assert.match(cell, /order\.tags\.filter\(\(tag\) => !isMyntraManagedTag\(tag\)\)\.map\(\(tag\)/);
   assert.match(cell, /\{tag\}/);
 });
 
@@ -63,9 +63,10 @@ test('Amazon and Myntra orders show their SLA (dispatch-by) date in red', () => 
 });
 
 test('Myntra MNOW / hyperlocal orders show a Hyperlocal Order badge on the list', () => {
-  assert.match(page, /import \{ isMyntraHyperlocal \} from '\.\.\/\.\.\/lib\/myntraHyperlocal'/);
-  assert.match(page, /isMyntraHyperlocal\(order\)/);
+  assert.match(page, /import \{ myntraAlertTags, isMyntraManagedTag \} from '\.\.\/\.\.\/lib\/myntraHyperlocal'/);
+  assert.match(page, /myntraAlertTags\(order\)/);
   assert.match(page, /Hyperlocal Order/);
+  assert.match(page, /tagloopRequired/);
   assert.match(page, /bg-red-600/);
 });
 
@@ -152,4 +153,12 @@ test('list Label+Inv opens the same courier pick as order details, never silent 
   assert.match(page, /generateLabelInvoice\(labelFor\.id, request\.body\)/);
   assert.match(page, /Generate Label & Invoice/);
   assert.doesNotMatch(page, /courier: 'delhivery'/);
+});
+
+test('list Myntra Print Label generates via RTD then prints — no courier dialog', () => {
+  assert.match(page, /printMyntraLabel\(order\)/);
+  assert.match(page, /shipOnMarketplace/);
+  assert.match(page, /openMyntraDocument\(snap, 'label', \{ window: labelWin, print: true \}\)/);
+  assert.match(page, /isChannelManaged\(order\) \|\| order\.channel === 'Amazon'/);
+  assert.match(page, /!isChannelManaged\(order\) && order\.channel !== 'Amazon'/);
 });

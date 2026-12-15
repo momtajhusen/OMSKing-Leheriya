@@ -137,6 +137,8 @@ function toOrderDto(doc) {
       cancellationReason: line.cancellationReason || '',
       packByTime: line.packByTime || null,
       shipByTime: line.shipByTime || null,
+      tagloopRequired: Boolean(line.tagloopRequired),
+      preferredExpressTag: line.preferredExpressTag || '',
     })),
     lastChannelSyncAt: order.lastChannelSyncAt || null,
     slaDate: slaDateOf(order),

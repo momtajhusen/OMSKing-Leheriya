@@ -128,8 +128,8 @@ async function testConnection(req, res) {
       try {
         const scopeCheck = await shopify.checkFulfillmentScopes(ready);
         if (!scopeCheck.ok) {
-          result.ok = false;
-          result.message = `Shopify API reachable, but tracking cannot be pushed. ${scopeCheck.hint}`;
+          // Keep connected — orders/products still work. Missing FO scopes only block AWB push.
+          result.message = `Connected. Warning: tracking cannot be pushed yet. ${scopeCheck.hint}`;
         }
       } catch { /* scope probe is best-effort */ }
     }

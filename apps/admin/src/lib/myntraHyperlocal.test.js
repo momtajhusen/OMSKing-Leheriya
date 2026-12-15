@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isMyntraHyperlocal } from './myntraHyperlocal.js';
+import { isMyntraHyperlocal, myntraAlertTags, isMyntraManagedTag } from './myntraHyperlocal.js';
 
 test('Myntra MNOW / SFX_HL AWB is Hyperlocal Order', () => {
   assert.equal(isMyntraHyperlocal({
@@ -48,4 +48,20 @@ test('pack SLA alone is not Hyperlocal — needs SFX_HL / MNOW / hyperlocal flag
       shipByTime: '2026-12-13T14:49:59.000Z',
     }],
   }), false);
+});
+
+test('myntraAlertTags shows Hyperlocal and Tag Loop only from API tags', () => {
+  assert.deepEqual(myntraAlertTags({
+    channel: 'Myntra',
+    tags: ['Hyperlocal Order', 'Tag Loop Required', 'VIP'],
+  }), ['Hyperlocal Order', 'Tag Loop Required']);
+  assert.deepEqual(myntraAlertTags({
+    channel: 'Myntra',
+    tags: ['Tag Loop Required'],
+    awb: 'MYEC1',
+  }), ['Tag Loop Required']);
+  assert.deepEqual(myntraAlertTags({ channel: 'Myntra', tags: [], awb: 'MYEC1' }), []);
+  assert.deepEqual(myntraAlertTags({ channel: 'Shopify', tags: ['Hyperlocal Order'] }), []);
+  assert.equal(isMyntraManagedTag('Tag Loop Required'), true);
+  assert.equal(isMyntraManagedTag('VIP'), false);
 });

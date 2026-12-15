@@ -157,6 +157,16 @@ async function masterNamesFor(tenantId, skus) {
  * Builds the OMS order shape from one or more Myntra seller-order payloads
  * (GET /partner/v4/order/:sellerOrderId or the create-order push) that share a Myntra orderId.
  */
+const MYNTRA_MANAGED_TAGS = Object.freeze(['Hyperlocal Order', 'Tag Loop Required']);
+
+function expressTagBlob(value) {
+  if (value == null || value === '') return '';
+  if (typeof value === 'object') {
+    return [...Object.keys(value), ...Object.values(value)].filter(Boolean).join(' ');
+  }
+  return String(value);
+}
+
 function hyperlocalHints(details = []) {
   return details.flatMap((detail) => [
     detail.courierCode,
@@ -168,24 +178,51 @@ function hyperlocalHints(details = []) {
     detail.orderType,
     detail.promiseType,
     detail.serviceType,
+    expressTagBlob(detail.preferredExpressTag),
     ...(detail.orderLineEntries || []).flatMap((line) => [
       line.courierCode,
       line.deliveryType,
       line.shippingMethod,
       line.fulfillmentType,
+      expressTagBlob(line.preferredExpressTag),
     ]),
   ]);
 }
 
-/** Myntra MNOW / hyperlocal only from explicit courier signals — never from pack/ship SLA alone. */
+/** True when any Myntra line asks for a physical tag loop (API `tagloopRequired`). */
+function hasMyntraTagLoopRequired(details = []) {
+  return details.some((detail) => (
+    detail.tagloopRequired === true
+    || (detail.orderLineEntries || []).some((line) => line.tagloopRequired === true)
+  ));
+}
+
+/** Myntra MNOW / hyperlocal only from explicit courier / preferredExpressTag signals — never SLA alone. */
 function isMyntraHyperlocal({ awb, courier, channelLines, details } = {}) {
   const blob = [
     awb,
     courier,
     ...hyperlocalHints(details),
-    ...(channelLines || []).flatMap((line) => [line.trackingNumber, line.courierCode]),
+    ...(channelLines || []).flatMap((line) => [
+      line.trackingNumber,
+      line.courierCode,
+      expressTagBlob(line.preferredExpressTag),
+    ]),
   ].filter(Boolean).join(' ');
   return /SFX_?HL|HYPERLOCAL|MNOW/i.test(blob);
+}
+
+/** Channel badges taken only from Myntra getOrder fields — not stamped on every OMS order. */
+function myntraChannelTags({ hyperlocal, details } = {}) {
+  const tags = [];
+  if (hyperlocal) tags.push('Hyperlocal Order');
+  if (hasMyntraTagLoopRequired(details)) tags.push('Tag Loop Required');
+  return tags;
+}
+
+function mergeMyntraManagedTags(existingTags = [], nextManaged = []) {
+  const kept = (existingTags || []).filter((tag) => !MYNTRA_MANAGED_TAGS.includes(String(tag)));
+  return [...kept, ...nextManaged];
 }
 
 function mapMyntraOrder(orderId, details, masters = new Map()) {
@@ -228,6 +265,8 @@ function mapMyntraOrder(orderId, details, masters = new Map()) {
     cancellationReason: String(line.cancellationReason || ''),
     packByTime: parseMyntraDate(line.packByTime),
     shipByTime: parseMyntraDate(line.shipByTime),
+    tagloopRequired: line.tagloopRequired === true || detail.tagloopRequired === true,
+    preferredExpressTag: expressTagBlob(line.preferredExpressTag || detail.preferredExpressTag),
   }));
 
   const firstWith = (key) => channelLines.find((l) => l[key])?.[key] || '';
@@ -245,6 +284,7 @@ function mapMyntraOrder(orderId, details, masters = new Map()) {
     orderDate: createdOn,
     details,
   });
+  const tags = myntraChannelTags({ hyperlocal, details });
 
   return {
     orderNo: `MYN-${orderId}`,
@@ -265,6 +305,7 @@ function mapMyntraOrder(orderId, details, masters = new Map()) {
     courier,
     awb: tracking,
     hyperlocal,
+    tags,
     invoiceNo: firstWith('invoiceNumber'),
     orderDate: createdOn || new Date(),
     channelLines,
@@ -330,12 +371,26 @@ async function upsertMappedOrder(tenantId, mapped) {
   require('./channelOrder.service').applyChannelTotal(existing, linesTotal(lines, [...existing.items, ...mapped.items]));
   existing.awb = mapped.awb || existing.awb;
   existing.courier = mapped.courier || existing.courier;
-  // Recompute each sync so a wrong SLA stamp (e.g. MYEC AWB) does not stay latched.
+  // Recompute each sync from Myntra API fields only (preferredExpressTag / SFX_HL / tagloopRequired).
   existing.hyperlocal = Boolean(mapped.hyperlocal) || isMyntraHyperlocal({
     awb: existing.awb,
     courier: existing.courier,
     channelLines: existing.channelLines,
   });
+  existing.tags = mergeMyntraManagedTags(
+    existing.tags,
+    Array.isArray(mapped.tags)
+      ? mapped.tags
+      : myntraChannelTags({
+        hyperlocal: existing.hyperlocal,
+        details: [{
+          orderLineEntries: (existing.channelLines || []).map((l) => ({
+            tagloopRequired: l.tagloopRequired,
+            preferredExpressTag: l.preferredExpressTag,
+          })),
+        }],
+      }),
+  );
   existing.invoiceNo = mapped.invoiceNo || existing.invoiceNo;
   existing.warehouseCode = mapped.warehouseCode || existing.warehouseCode;
   const bySku = new Map(mapped.items.map((item) => [item.sku, item]));
@@ -522,10 +577,14 @@ async function myntraDocument(tenantId, packetId, type) {
 
 module.exports = {
   STATUS_MAP,
+  MYNTRA_MANAGED_TAGS,
   omsStatus,
   orderStatus,
   parseMyntraDate,
   isMyntraHyperlocal,
+  hasMyntraTagLoopRequired,
+  myntraChannelTags,
+  mergeMyntraManagedTags,
   mapMyntraOrder,
   upsertMappedOrder,
   ingestOrderSkus,
