@@ -18,12 +18,13 @@ function isAmazonLabelOrder(order) {
 }
 
 test('channelOrders opens PDF after fetch and never routes Myntra through /amazon-label', () => {
-  assert.match(lib, /function openBlankTab\(name/);
-  assert.match(lib, /URL\.createObjectURL\(new Blob\(\[loadingHtml\(loadingText\)\]/ \{ type: 'text\/html' \}\)\)/);
+  assert.match(lib, /export function openBlankTab\(name/);
+  assert.match(lib, /createObjectURL\(new Blob\(\[loadingHtml\(loadingText\)\]/);
   assert.match(lib, /window\.open\(url, name\)/);
   assert.match(lib, /export function setTabStatus/);
   assert.match(lib, /target\.location = url/);
   assert.doesNotMatch(lib, /noopener,noreferrer/);
+  assert.doesNotMatch(lib, /window\.open\('about:blank'/);
   assert.match(lib, /isAmazonLabelOrder/);
   assert.match(lib, /Myntra documents are only for Myntra orders/);
   assert.match(lib, /not Myntra/);
