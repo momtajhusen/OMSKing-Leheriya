@@ -97,7 +97,8 @@ export default function OrderDetailPage() {
   const [askPush, setAskPush] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
-  const [labelWithInvoice, setLabelWithInvoice] = useState(false);
+  /** Default ON — Label + Invoice (4×6) combined print; toggle in the courier dialog. */
+  const [labelWithInvoice, setLabelWithInvoice] = useState(true);
   const [labelCouriers, setLabelCouriers] = useState([]);
   const [courierCode, setCourierCode] = useState('');
   const [labelAwb, setLabelAwb] = useState('');
@@ -201,10 +202,11 @@ export default function OrderDetailPage() {
     else toast.success(`Label opened. ${next.id} is ${next.status}.`);
   };
 
-  const openLabel = (withInvoice = false) => {
+  const openLabel = (withInvoice = true) => {
     // Same courier dialog for Actions › Generate Label and Generate Label & Invoice.
     // Never preselect Delhivery — ops must pick the courier explicitly.
-    setLabelWithInvoice(Boolean(withInvoice));
+    // Switch defaults ON so Label + Invoice combined print is active unless ops turns it off.
+    setLabelWithInvoice(withInvoice !== false);
     setCourierCode('');
     setLabelAwb('');
     setLabelOpen(true);
@@ -292,7 +294,7 @@ export default function OrderDetailPage() {
     setBusy('');
     if (next?.error) { toast.error(next.error); return; }
     setLabelOpen(false);
-    setLabelWithInvoice(false);
+    setLabelWithInvoice(true);
     if (next?.shopifyWarning) {
       toast.error(next.shopifyWarning);
       toast.success(`AWB ${next.awb || ''} saved · ${next.status}. Fix Shopify tracking, then Generate Label again.`);
@@ -416,8 +418,8 @@ export default function OrderDetailPage() {
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
-      await openMyntraLabelAndInvoice(snap, { window: labelWin });
+      setTabStatus(labelWin, labelWithInvoice ? 'Building OMSKing label + invoice…' : 'Building OMSKing label…');
+      await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: labelWithInvoice });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message || 'Could not open the Myntra label');
@@ -825,7 +827,7 @@ export default function OrderDetailPage() {
             <DropdownMenuSeparator />
             <DropdownMenuLabel>Label & invoice</DropdownMenuLabel>
             {(can(PERMISSIONS.SHIPPING_GENERATE) || can(PERMISSIONS.ORDERS_EDIT)) && !channelManaged && !amazonOrder && (
-              <DropdownMenuItem disabled={busy === 'label'} onClick={() => openLabel(false)}>
+              <DropdownMenuItem disabled={busy === 'label'} onClick={() => openLabel()}>
                 <Printer className="h-4 w-4 text-muted-foreground" />
                 {busy === 'label' ? 'Opening…' : 'Generate Label'}
               </DropdownMenuItem>
@@ -1003,8 +1005,31 @@ export default function OrderDetailPage() {
       {myntraOrder && (
         <div role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
           <span className="font-medium">Print Label</span>
-          {' '}packs on Myntra (ready-to-dispatch) if needed, then prints the shipping label (barcode centered) and Myntra tax invoice together
+          {' '}packs on Myntra (ready-to-dispatch) if needed, then prints OMSKing Label + Invoice together as two 4×6 pages (same packing-slip design as Shopify)
           {order.awb ? ` · AWB ${order.awb}` : ''}.
+        </div>
+      )}
+      {myntraOrder && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-gradient-to-r from-emerald-500/[0.06] via-transparent to-transparent px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Include tax invoice</p>
+            <p className="text-xs text-muted-foreground sm:text-sm">
+              On = Label + Invoice combined print (4×6). Off = packing slip only.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={labelWithInvoice}
+            aria-label="Include tax invoice"
+            onClick={() => setLabelWithInvoice((prev) => !prev)}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0 transition-colors ${labelWithInvoice ? 'bg-primary' : 'bg-muted'}`}
+          >
+            <span
+              aria-hidden
+              className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${labelWithInvoice ? 'translate-x-5' : 'translate-x-0'}`}
+            />
+          </button>
         </div>
       )}
 
@@ -1558,14 +1583,14 @@ export default function OrderDetailPage() {
 
       <Modal
         open={labelOpen}
-        onOpenChange={(open) => { setLabelOpen(open); if (!open) setLabelWithInvoice(false); }}
+        onOpenChange={(open) => { setLabelOpen(open); if (!open) setLabelWithInvoice(true); }}
         title={labelWithInvoice ? 'Generate Label & Invoice' : 'Generate Label'}
         description={labelWithInvoice
           ? 'Same booking dialog as Generate Label. Pick a courier, then Label + Invoice opens as two 4×6 pages.'
           : 'Pick a courier for this order. Only couriers enabled for this company are shown.'}
         footer={
           <>
-            <Button variant="outline" onClick={() => { setLabelOpen(false); setLabelWithInvoice(false); }}>Cancel</Button>
+            <Button variant="outline" onClick={() => { setLabelOpen(false); setLabelWithInvoice(true); }}>Cancel</Button>
             <Button disabled={!picked?.code || busy === 'label' || busy === 'label-invoice'} onClick={saveLabel}>
               {(busy === 'label' || busy === 'label-invoice')
                 ? 'Booking…'
@@ -1577,6 +1602,27 @@ export default function OrderDetailPage() {
         }
       >
         <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-gradient-to-r from-emerald-500/[0.06] via-transparent to-transparent px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">Include tax invoice</p>
+              <p className="text-xs text-muted-foreground sm:text-sm">
+                When on, print Label + Invoice together as two 4×6 pages (packing slip and compact tax invoice).
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={labelWithInvoice}
+              aria-label="Include tax invoice"
+              onClick={() => setLabelWithInvoice((prev) => !prev)}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0 transition-colors ${labelWithInvoice ? 'bg-primary' : 'bg-muted'}`}
+            >
+              <span
+                aria-hidden
+                className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${labelWithInvoice ? 'translate-x-5' : 'translate-x-0'}`}
+              />
+            </button>
+          </div>
           <label className="block text-sm font-medium">
             Courier
             <Select className="mt-1" value={courierCode} onChange={(event) => { setCourierCode(event.target.value); setLabelAwb(''); }}>

@@ -256,6 +256,10 @@ test('Generate Label & Invoice retries Shopify fulfill when AWB already exists',
   const fn = src.slice(src.indexOf('async function generateLabelInvoice'), src.indexOf('async function cancelLabel'));
   assert.match(fn, /syncShopifyFulfillment/);
   assert.match(fn, /Cancel the label first|assertCourierMatchesBooked|courier/i);
+  // Myntra uses the same 4×6 Label+Invoice HTML (no Delhivery booking).
+  assert.match(fn, /order\.channel === 'Myntra'/);
+  assert.match(fn, /labelInvoiceHtml/);
+  assert.match(fn, /withInvoice/);
 });
 
 test('Generate Label refuses a different courier when an AWB is already booked', () => {

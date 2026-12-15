@@ -159,7 +159,7 @@ test('list Myntra Print Label generates via RTD then prints — no courier dialo
   assert.match(page, /printMyntraLabel\(order\)/);
   assert.match(page, /openBlankTab\(/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin \}\)/);
+  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin, withInvoice: true \}\)/);
   assert.match(page, /isMyntraChannel\(order\)/);
   assert.match(page, /!isChannelManaged\(order\)/);
 });

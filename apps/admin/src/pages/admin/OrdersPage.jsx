@@ -422,8 +422,8 @@ export default function OrdersPage() {
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
-      await openMyntraLabelAndInvoice(snap, { window: labelWin });
+      setTabStatus(labelWin, 'Building OMSKing label + invoice…');
+      await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message || 'Could not print the Myntra label');

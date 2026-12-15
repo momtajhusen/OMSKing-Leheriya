@@ -315,11 +315,15 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.match(page, /printMyntraLabel/);
   assert.match(page, /Print Label/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed, then prints the shipping label \(barcode centered\) and Myntra tax invoice together/);
+  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed, then prints OMSKing Label \+ Invoice together as two 4×6 pages/);
+  assert.match(page, /aria-label="Include tax invoice"/);
+  assert.match(page, /useState\(true\)/);
+  assert.match(page, /role="switch"/);
+  assert.match(page, /Include tax invoice/);
   assert.match(page, /!channelManaged && !amazonOrder/, 'own-courier Generate Label stays off for Myntra');
   assert.match(page, /openBlankTab\(/);
   assert.match(page, /setTabStatus\(labelWin/);
-  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin \}\)/);
+  assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin, withInvoice: labelWithInvoice \}\)/);
   assert.doesNotMatch(page, /Ship on Myntra/);
   assert.doesNotMatch(page, /Myntra Label/);
 });
@@ -349,13 +353,14 @@ test('Generate Label asks which courier first: Delhivery by default, any enabled
   assert.match(page, /Select courier/);
   assert.match(page, /labelRequest\(picked, labelAwb\)/);
   assert.match(page, /generateLabel\(order\.id, undefined, request\.body\)/);
-  assert.match(page, /onClick=\{\(\) => openLabel\(false\)\}/);
+  assert.match(page, /onClick=\{\(\) => openLabel\(\)\}/);
   assert.match(page, /Generate Label & Invoice/);
   assert.match(page, /generateLabelInvoice/);
   // Label and Label+Invoice share the same courier dialog (no silent reprint skip).
   assert.doesNotMatch(page, /withInvoice && order\.awb/);
   assert.match(page, /Same booking dialog as Generate Label|Pick a courier/);
   assert.match(page, /Choose a courier/);
+  assert.match(page, /aria-checked=\{labelWithInvoice\}/);
 });
 
 test('order header keeps All orders, Sync, and Label & Invoice on the front; rest in Actions', () => {

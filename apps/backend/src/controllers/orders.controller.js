@@ -666,49 +666,88 @@ async function generateLabel(req, res) {
   }, shopifyWarning || 'Label generated');
 }
 
-/** Book (if needed) then print Shipway-style Label + Invoice on two 4×6 pages. */
+/** Book (if needed) then print Shipway-style Label + Invoice on two 4×6 pages.
+ * Myntra: marketplace owns the AWB — no courier booking; OMSKing prints the same 4×6 design
+ * (packing slip + compact tax invoice) used for Shopify Label+Invoice.
+ */
 async function generateLabelInvoice(req, res) {
   staffOnly(req);
   const tenantId = merchantTenant(req);
   const order = await findMaster(tenantId, req.params.orderId);
   if (!order) throw new HttpError(404, 'Order not found');
-  if (order.channel === 'Myntra' || order.channel === 'Amazon') {
-    throw new HttpError(400, `${order.channel} labels/invoices come from the marketplace. Use their documents.`);
+  if (order.channel === 'Amazon') {
+    throw new HttpError(400, 'Amazon labels/invoices come from the marketplace. Use Print Label on the Amazon order.');
   }
   const subOrderId = req.body?.subOrderId || req.query.subOrderId;
-  const { syncShopifyFulfillment } = require('../services/ship.service');
-  const courier = requireLabelCourier(req.body);
-  assertCourierMatchesBooked(order, courier);
   let shopifyWarning = '';
-  if (!String(order.awb || '').trim()) {
-    shopifyWarning = await bookLabelOrReuse(tenantId, order, { courier, awb: req.body?.awb });
-  } else if (String(order.channel || '').toLowerCase() === 'shopify') {
-    // Same courier only — push tracking if Shopify was missed. Never print a Bluedart AWB as Maruti.
-    try {
-      await syncShopifyFulfillment(tenantId, order);
-    } catch (err) {
-      shopifyWarning = err.message || 'Shopify tracking was not sent.';
+  let fresh = order;
+
+  if (order.channel === 'Myntra') {
+    const packetId = (order.channelLines || []).find((line) => line.packetId)?.packetId;
+    const awb = String(order.awb || '').trim()
+      || String((order.channelLines || []).find((line) => line.trackingNumber)?.trackingNumber || '').trim();
+    if (!packetId && !awb) {
+      throw new HttpError(400, 'Myntra has not created a packet for this order yet. Use Print Label to ready-to-dispatch first.');
+    }
+    if (!String(order.awb || '').trim() && awb) {
+      order.awb = awb;
+    }
+    if (!String(order.courier || '').trim()) {
+      order.courier = 'Myntra';
+    }
+    const mynInvoice = String(
+      order.invoiceNo
+      || (order.channelLines || []).find((line) => line.invoiceNumber)?.invoiceNumber
+      || '',
+    ).trim();
+    if (mynInvoice) order.invoiceNo = mynInvoice;
+    if (!order.invoiceGeneratedAt) {
+      order.invoiceGeneratedAt = new Date();
+    }
+    await order.save();
+    fresh = order;
+  } else {
+    const { syncShopifyFulfillment } = require('../services/ship.service');
+    const courier = requireLabelCourier(req.body);
+    assertCourierMatchesBooked(order, courier);
+    if (!String(order.awb || '').trim()) {
+      shopifyWarning = await bookLabelOrReuse(tenantId, order, { courier, awb: req.body?.awb });
+    } else if (String(order.channel || '').toLowerCase() === 'shopify') {
+      // Same courier only — push tracking if Shopify was missed. Never print a Bluedart AWB as Maruti.
+      try {
+        await syncShopifyFulfillment(tenantId, order);
+      } catch (err) {
+        shopifyWarning = err.message || 'Shopify tracking was not sent.';
+      }
+    }
+    fresh = await findMaster(tenantId, order.orderNo);
+    if (!fresh.invoiceGeneratedAt) {
+      try {
+        const { invoiceNumber } = require('../services/finance.service');
+        fresh.invoiceGeneratedAt = new Date();
+        fresh.invoiceNo = fresh.invoiceNo || invoiceNumber(fresh);
+        await fresh.save();
+      } catch { /* invoice number is best-effort for the packing slip */ }
     }
   }
-  const fresh = await findMaster(tenantId, order.orderNo);
-  if (!fresh.invoiceGeneratedAt) {
-    try {
-      const { invoiceNumber } = require('../services/finance.service');
-      fresh.invoiceGeneratedAt = new Date();
-      fresh.invoiceNo = fresh.invoiceNo || invoiceNumber(fresh);
-      await fresh.save();
-    } catch { /* invoice number is best-effort for the packing slip */ }
-  }
+
   const dto = await decorateOne(tenantId, fresh);
   let labelOrder = { ...dto };
   try {
     labelOrder = { ...dto, ...(await packingSlipExtras(tenantId, fresh)) };
   } catch { /* enrich best-effort */ }
+  if (order.channel === 'Myntra' && !String(labelOrder.courier || '').trim()) {
+    labelOrder.courier = 'Myntra';
+  }
+  // Default ON: two 4×6 pages. Body withInvoice:false prints packing slip only.
+  const withInvoice = req.body?.withInvoice !== false && req.body?.withInvoice !== 'false';
   return successResponse(res, {
     ...dto,
-    labelHtml: labelInvoiceHtml(labelOrder, subOrderId),
+    labelHtml: withInvoice
+      ? labelInvoiceHtml(labelOrder, subOrderId)
+      : labelHtml(labelOrder, subOrderId),
     ...(shopifyWarning ? { shopifyWarning } : {}),
-  }, shopifyWarning || 'Label + Invoice ready (4×6)');
+  }, shopifyWarning || (withInvoice ? 'Label + Invoice ready (4×6)' : 'Label ready (4×6)'));
 }
 
 async function cancelLabel(req, res) {

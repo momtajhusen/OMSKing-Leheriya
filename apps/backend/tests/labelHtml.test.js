@@ -165,3 +165,22 @@ test('print title is channel-order based for Save as PDF filename', () => {
   const one = labelHtml(sample);
   assert.match(one, /<title>69945-LEH-label<\/title>/);
 });
+
+test('Myntra Label + Invoice uses the same 4×6 packing-slip + Tax Invoice design as Shopify', () => {
+  const html = labelInvoiceHtml({
+    ...sample,
+    channel: 'Myntra',
+    channelOrderNo: '100559981274',
+    courier: 'Myntra',
+    awb: 'MYEC1132593629',
+    invoiceNo: 'I0727TI000000869',
+    paymentMode: 'COD',
+  });
+  assert.equal((html.match(/class="page"/g) || []).length, 2);
+  assert.match(html, /Ship to:/);
+  assert.match(html, /Myntra:\s*MYEC1132593629/);
+  assert.match(html, /Tax Invoice · I0727TI000000869/);
+  assert.match(html, /Bill to:/);
+  assert.match(html, /Grand Total:/);
+  assert.match(html, /Channel:<\/b> Myntra/);
+});

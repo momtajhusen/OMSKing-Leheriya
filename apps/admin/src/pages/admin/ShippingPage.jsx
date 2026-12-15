@@ -301,8 +301,8 @@ export default function ShippingPage() {
           return;
         }
       }
-      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
-      await openMyntraLabelAndInvoice(snap, { window: labelWin });
+      setTabStatus(labelWin, 'Building OMSKing label + invoice…');
+      await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
       toast.error(err.message);
@@ -419,7 +419,7 @@ export default function ShippingPage() {
     }
     if (isChannelManaged(next || order)) {
       try {
-        await openMyntraLabelAndInvoice(next || order);
+        await openMyntraLabelAndInvoice(next || order, { withInvoice: true });
         toast.success(`${order.id} Myntra label + invoice printing${next.awb ? ` · AWB ${next.awb}` : ''}`);
       } catch (err) {
         toast.error(err.message || 'Myntra tracking saved, but the label PDF could not open');
