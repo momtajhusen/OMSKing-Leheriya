@@ -18,9 +18,9 @@ function isAmazonLabelOrder(order) {
 }
 
 test('channelOrders opens PDF after fetch and never routes Myntra through /amazon-label', () => {
-  assert.match(lib, /function openBlankTab\(name\)/);
+  assert.match(lib, /function openBlankTab\(name/);
   assert.match(lib, /window\.open\('about:blank', name\)/);
-  assert.match(lib, /win\.location = url/);
+  assert.match(lib, /target\.location = url/);
   assert.doesNotMatch(lib, /noopener,noreferrer/);
   assert.match(lib, /isAmazonLabelOrder/);
   assert.match(lib, /Myntra documents are only for Myntra orders/);
@@ -29,8 +29,8 @@ test('channelOrders opens PDF after fetch and never routes Myntra through /amazo
 });
 
 test('Myntra Print Label keeps the click gesture by opening a blank tab before the PDF fetch', () => {
-  assert.match(lib, /openBlankTab\(`omsking-myntra-\$\{type\}-\$\{packetId\}`\)/);
-  assert.match(lib, /opts\.window \|\| openBlankTab/);
+  assert.match(lib, /opts\.window \|\| openBlankTab\(`omsking-myntra-\$\{type\}-\$\{packetId\}`/);
+  assert.match(lib, /Fetching Myntra label/);
   assert.match(lib, /if \(win && !win\.closed\) win\.close\(\)/);
 });
 
@@ -41,10 +41,11 @@ test('every live Myntra channel order is channel-managed — no Delhivery courie
   assert.doesNotMatch(lib, /\/myntra\/i\.test\(String\(order\?\.courier \|\| ''\)\)/);
 });
 
-test('Myntra label PDF auto-prints in the click tab after generate', () => {
+test('Myntra label PDF navigates the click tab to the blob then prints — not a blank embed page', () => {
   assert.match(lib, /opts\.print != null \? Boolean\(opts\.print\) : type === 'label'/);
-  assert.match(lib, /window\.print\(\)/);
-  assert.match(lib, /type="application\/pdf"/);
+  assert.match(lib, /target\.location = url/);
+  assert.match(lib, /target\.print\(\)/);
+  assert.doesNotMatch(lib, /type="application\/pdf"/);
 });
 
 test('Amazon label path rejects Myntra and accepts Easy Ship / Amazon Shipping / Blue Dart / Maruti', () => {

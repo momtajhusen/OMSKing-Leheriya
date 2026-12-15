@@ -270,6 +270,13 @@ export default function ShippingPage() {
       'about:blank',
       existingPacket ? `omsking-myntra-label-${existingPacket}` : `omsking-myntra-label-${order.id || 'pending'}`,
     );
+    if (labelWin) {
+      try {
+        labelWin.document.open();
+        labelWin.document.write('<!doctype html><html><head><title>Generating Myntra label…</title><style>html,body{height:100%;margin:0;font:14px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;background:#111;color:#eee}</style></head><body><p>Generating Myntra label…</p></body></html>');
+        labelWin.document.close();
+      } catch { /* ignore */ }
+    }
     setBusy(order.id);
     try {
       let snap = {

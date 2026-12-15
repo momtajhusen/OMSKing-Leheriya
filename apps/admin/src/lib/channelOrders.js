@@ -44,11 +44,16 @@ function assertPdfBlob(data, what) {
  * which used to navigate the OMS tab away and broke Myntra/Amazon Print Label.
  * Unique `name` keeps Myntra and Amazon labels from sharing one tab.
  */
-function openBlankTab(name) {
+function openBlankTab(name, { loadingText = 'Loading label…' } = {}) {
   const win = window.open('about:blank', name);
   if (win) {
     try {
-      win.document.title = 'Loading label…';
+      // Fill immediately so RTD/fetch wait is not a white about:blank.
+      win.document.open();
+      win.document.write(`<!doctype html><html><head><title>${String(loadingText).replace(/</g, '')}</title>
+<style>html,body{height:100%;margin:0;font:14px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;background:#111;color:#eee}</style>
+</head><body><p>${String(loadingText).replace(/</g, '')}</p></body></html>`);
+      win.document.close();
     } catch {
       // Ignore if the blank document is not writable yet.
     }
@@ -56,55 +61,40 @@ function openBlankTab(name) {
   return win;
 }
 
-function escapeHtmlAttr(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }[char]));
-}
-
 /** Put a fetched PDF into a tab opened on click (or open a named tab if none). */
 async function openPdfBlob(data, filename, win, { print = false } = {}) {
   assertPdfBlob(data, filename || 'label');
   const url = URL.createObjectURL(data);
   const name = String(filename || 'omsking-label').replace(/[^\w.-]+/g, '-');
-  const title = escapeHtmlAttr(name);
-  if (print && win && !win.closed) {
-    // Embed + auto print — same gesture tab; not a silent download.
-    win.document.open();
-    win.document.write(`<!doctype html><html><head><title>${title}</title>
-<style>html,body{margin:0;height:100%}embed{border:0;width:100%;height:100%}</style>
-</head><body>
-<embed type="application/pdf" src="${url}"/>
-<script>
-(function () {
-  function go() { try { window.focus(); window.print(); } catch (e) {} }
-  setTimeout(go, 600);
-})();
-</script></body></html>`);
-    win.document.close();
-  } else if (win && !win.closed) {
-    win.location = url;
-  } else {
-    const opened = window.open(url, name);
-    if (!opened) {
-      // Truly blocked — download-style anchor keeps the OMS page.
-      const link = document.createElement('a');
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } else if (print) {
-      // Best-effort: PDF viewer tab — print after it settles.
-      setTimeout(() => { try { opened.focus(); opened.print(); } catch { /* ignore */ } }, 800);
+  // Navigate to the blob URL — reliable in Chrome. document.write+embed left a blank tab.
+  const target = (win && !win.closed) ? win : window.open(url, name);
+  if (target && !target.closed) {
+    try {
+      target.location = url;
+    } catch {
+      /* ignore */
     }
+    if (print) {
+      const tryPrint = () => {
+        try {
+          target.focus();
+          target.print();
+        } catch { /* PDF viewer may block until fully painted */ }
+      };
+      setTimeout(tryPrint, 900);
+      setTimeout(tryPrint, 2000);
+    }
+  } else {
+    // Truly blocked — download-style anchor keeps the OMS page.
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  setTimeout(() => URL.revokeObjectURL(url), print ? 120_000 : 60_000);
 }
 
 async function blobErrorMessage(err, fallback) {
@@ -127,7 +117,9 @@ export async function openMyntraDocument(order, type, opts = {}) {
   const packetId = packetIdOf(order);
   if (!packetId) throw new Error('Myntra has not created a packet for this order yet');
   // Prefer a window opened on the click gesture (printMyntraLabel); else open one now.
-  const win = opts.window || openBlankTab(`omsking-myntra-${type}-${packetId}`);
+  const win = opts.window || openBlankTab(`omsking-myntra-${type}-${packetId}`, {
+    loadingText: type === 'label' ? 'Fetching Myntra label…' : `Fetching Myntra ${type}…`,
+  });
   const print = opts.print != null ? Boolean(opts.print) : type === 'label';
   try {
     const { data } = await api.get(`/integrations/myntra/packets/${encodeURIComponent(packetId)}/${type}`, {
