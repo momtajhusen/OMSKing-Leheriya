@@ -120,7 +120,7 @@ test('assigning needs a saved vendor and copies its contact', async () => {
   const sub = dto.subOrders.find((s) => s.id === 'SHP-1-1');
   assert.equal(sub.assignedVendor, 'Rajshree Fabrics');
   assert.equal(sub.vendorPhone, '98');
-  assert.equal(sub.vendorStatus, 'Pending Acceptance');
+  assert.equal(sub.vendorStatus, 'Accepted', 'assigned lines are accepted by default');
   const list = await call(vendors.listVendors, {});
   assert.equal(list.find((v) => v.name === 'Rajshree Fabrics').assignedOrders, 1);
 });
@@ -204,4 +204,97 @@ test('super admin can set a vendor login password', async () => {
   const again = await User.findById(user._id).setOptions({ skipTenantFilter: true });
   assert.equal(await bcrypt.compare('Vendor-Pass-34', again.passwordHash), true);
   assert.equal(again.refreshTokenVersion, 1);
+});
+
+test('vendor portal hides selling price and lets supplier enter cost at dispatch', async () => {
+  const raj = await Vendor.findOne({ tenantId: tenant._id, nameNorm: 'raj' }).setOptions({ skipTenantFilter: true })
+    || await Vendor.create({ tenantId: tenant._id, name: 'Raj', nameNorm: 'raj', phone: '9111111111' });
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-COST-1',
+    channel: 'shopify',
+    total: 2799,
+    items: [{ sku: 'SKU-COST', title: 'Suit', qty: 1, price: 2799 }],
+    subOrders: [{
+      id: 'SHP-COST-1-1',
+      index: 0,
+      sku: 'SKU-COST',
+      title: 'Suit',
+      qty: 1,
+      price: 2799,
+      cost: 1200,
+      assignedVendor: 'Raj',
+      vendorStatus: 'Accepted',
+    }],
+  });
+
+  const listed = await call(orders.listOrders, vendorReq(raj._id, { query: {} }));
+  const row = listed.find((o) => o.id === 'SHP-COST-1');
+  assert.ok(row, 'vendor sees assigned order');
+  assert.equal(row.subOrders[0].price, null, 'selling price is hidden from vendor');
+  assert.equal(row.items[0].price, null, 'item selling price is hidden from vendor');
+  assert.equal(row.subOrders[0].cost, 1200, 'vendor sees cost');
+  assert.equal(row.total, 1200, 'vendor total reflects cost, not selling price');
+
+  const dispatched = await call(orders.vendorUpdate, vendorReq(raj._id, {
+    params: { orderId: 'SHP-COST-1', subOrderId: 'SHP-COST-1-1' },
+    body: { action: 'dispatch', trackingNumber: 'TRK-COST', courier: 'DTDC', cost: 1350 },
+  }));
+  assert.equal(dispatched.subOrders[0].cost, 1350);
+  assert.equal(dispatched.subOrders[0].price, null);
+  const saved = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-COST-1' }).setOptions({ skipTenantFilter: true });
+  assert.equal(saved.subOrders[0].cost, 1350);
+  assert.equal(saved.subOrders[0].price, 2799, 'merchant selling price stays untouched');
+});
+
+test('an old Pending Acceptance line can dispatch without an accept step', async () => {
+  const raj = await Vendor.findOne({ tenantId: tenant._id, nameNorm: 'raj' }).setOptions({ skipTenantFilter: true });
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-OLD-PA',
+    channel: 'shopify',
+    subOrders: [{ id: 'SHP-OLD-PA-1', index: 0, sku: 'K9', qty: 1, assignedVendor: 'Raj', vendorStatus: 'Pending Acceptance' }],
+  });
+  const sent = await call(orders.vendorUpdate, vendorReq(raj._id, {
+    params: { orderId: 'SHP-OLD-PA', subOrderId: 'SHP-OLD-PA-1' },
+    body: { action: 'dispatch', trackingNumber: 'AWB-PA', courier: 'DTDC' },
+  }));
+  assert.equal(sent.subOrders[0].vendorStatus, 'Dispatched');
+});
+
+test('admin lineCost stays editable even when cost is already saved', async () => {
+  const { readLineCost, saveLineCost } = require('../src/services/lineCost.service');
+  const order = await Order.findOne({ tenantId: tenant._id, orderNo: 'SHP-COST-1' }).setOptions({ skipTenantFilter: true });
+  const sub = order.subOrders[0];
+
+  const read = await readLineCost(tenant._id, order, sub, null);
+  assert.equal(read.cost, 1350);
+  assert.equal(read.editable, true, 'admin can edit existing cost');
+
+  const updated = await saveLineCost(tenant._id, order, sub, null, 1599);
+  assert.equal(updated.cost, 1599);
+  assert.equal(updated.editable, true, 'cost remains editable after save');
+});
+
+test('vendor can create a return with tracking number and dispatch date without overwriting forward tracking', async () => {
+  let raj = await Vendor.findOne({ tenantId: tenant._id, nameNorm: 'raj' }).setOptions({ skipTenantFilter: true });
+  if (!raj) raj = await Vendor.create({ tenantId: tenant._id, name: 'Raj', nameNorm: 'raj', status: 'active' });
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-RET-1',
+    channel: 'shopify',
+    subOrders: [{
+      id: 'SHP-RET-1-1', index: 0, sku: 'K10', qty: 1,
+      assignedVendor: 'Raj', vendorStatus: 'Dispatched',
+      courier: 'Delhivery', trackingNumber: 'FWD-123', dispatchDate: '2026-12-15',
+    }],
+  });
+  const res = await call(orders.vendorUpdate, vendorReq(raj._id, {
+    params: { orderId: 'SHP-RET-1', subOrderId: 'SHP-RET-1-1' },
+    body: { action: 'return', trackingNumber: 'RET-AWB-999', dispatchDate: '2026-12-20', reason: 'Defective piece' },
+  }));
+  assert.equal(res.reversePickup?.awb, 'RET-AWB-999');
+  assert.equal(res.reversePickup?.reason, 'Defective piece');
+  assert.equal(new Date(res.reversePickup?.bookedAt).toISOString().slice(0, 10), '2026-12-20');
+  assert.equal(res.subOrders[0].trackingNumber, 'FWD-123', 'forward tracking stays intact');
 });

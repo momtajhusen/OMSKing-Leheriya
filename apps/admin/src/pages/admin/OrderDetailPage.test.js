@@ -106,6 +106,7 @@ test('Edit order is shown to editors and a Shopify order asks before pushing the
 test('Shopify order tags show next to the channel badge', () => {
   assert.match(page, /\(order\.tags \|\| \[\]\)\.map\(\(tag\)/);
   assert.match(page, /\{tag\}/);
+  assert.match(page, /orderTagBadgeClass\(tag\)/, 'Order Verified green / Staff Needs to Call orange');
 });
 
 test('an unmapped order line can be mapped to a Master SKU right inside the order', () => {
@@ -279,6 +280,13 @@ test('order detail waits for a full fetch before paint so list stubs do not flas
   assert.match(page, /\{!detailReady \? \(\s*<PageLoader label="Loading order\.\.\." \/>/);
 });
 
+test('order detail shows PageLoader while fetching an uncached order instead of flashing Order not found', () => {
+  const loaderBeforeNotFound = page.indexOf('if (!order && !detailReady)');
+  const notFound = page.indexOf('title="Order not found"');
+  assert.ok(loaderBeforeNotFound > -1, 'must guard !order && !detailReady with PageLoader');
+  assert.ok(loaderBeforeNotFound < notFound, 'PageLoader guard must run before Order not found EmptyState');
+});
+
 test('vendor tracking shows assignment message status, offline stock, and takes a tracking ID and delivery date', () => {
   assert.match(page, /sub\.assignNotice === 'sent' \? 'Assigned' : 'Message failed'/);
   assert.match(page, /Offline stock: \{sub\.offlineQty \?\? 0\}/);
@@ -328,9 +336,10 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.doesNotMatch(page, /Myntra Label/);
 });
 
-test('Cancel Label stays in Actions only while AWB exists and courier has not picked up', () => {
-  assert.match(page, /Boolean\(String\(order\.awb \|\| ''\)\.trim\(\)\) && !order\.pickedUpAt/);
+test('Cancel Label stays in Actions until a real courier scan, not Mark Dispatched pickedUpAt', () => {
+  assert.match(page, /canCancelLabel\(order\)/);
   assert.match(page, /Cancel Label/);
+  assert.doesNotMatch(page, /Boolean\(String\(order\.awb \|\| ''\)\.trim\(\)\) && !order\.pickedUpAt/);
   assert.doesNotMatch(page, /order\.awb \|\| \['Dispatched', 'Ready to Ship'\]/);
 });
 

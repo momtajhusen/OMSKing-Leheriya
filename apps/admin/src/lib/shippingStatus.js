@@ -11,6 +11,20 @@ function pickedUp(order) {
   return Boolean(order.pickedUpAt || order.trackingScan?.status || order.trackingScan?.deliveryStatus);
 }
 
+const LEFT_ORDER_STATUS = /^(shipped|in transit|out for delivery|delivered)$/i;
+const COURIER_MOVED_SCANS = ['picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'rto'];
+
+/**
+ * Cancel Label stays until a real courier movement scan (or In transit / OFD / Delivered).
+ * Mark Dispatched alone sets pickedUpAt — that must not hide Cancel while Schedule Pickup is still open.
+ */
+export function canCancelLabel(order) {
+  if (!String(order?.awb || '').trim()) return false;
+  if (LEFT_ORDER_STATUS.test(String(order?.status || '').trim())) return false;
+  const scan = String(order?.trackingScan?.deliveryStatus || '').toLowerCase();
+  return !COURIER_MOVED_SCANS.includes(scan);
+}
+
 /**
  * Shipping tab of an order. A parcel OMSKing labelled stays in Label generated until it is put on a handover
  * manifest (Ready to hand over), and leaves both once the courier scans it or it is marked dispatched.

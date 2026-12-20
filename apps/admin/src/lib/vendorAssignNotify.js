@@ -7,8 +7,12 @@ export function vendorAssignNotifyToasts(note, toast) {
   else if (note.emailReason === 'off') toast('Vendor Order email is off in Settings › Notifications');
 
   if (note.whatsapp === 'sent') toast.success('Vendor WhatsApp sent');
-  else if (note.whatsapp === 'failed') {
-    toast.error('Vendor WhatsApp failed (often outside the 24h window). Save an Interakt Template name in Settings › Notifications › WhatsApp.');
+  else if (note.whatsapp === 'failed' || note.whatsappReason === 'no_template') {
+    toast.error(
+      note.whatsappReason === 'no_template'
+        ? 'Vendor WhatsApp needs an approved Interakt Template (24h window). Save it in Settings › Notifications › WhatsApp.'
+        : 'Vendor WhatsApp failed (often outside the 24h window). Save an Interakt Template name in Settings › Notifications › WhatsApp.',
+    );
   } else if (note.whatsappReason === 'no_phone') toast('Add this vendor’s phone on Vendors to send WhatsApp');
   else if (note.whatsappReason === 'off') toast('Vendor Order WhatsApp is off in Settings › Notifications');
 

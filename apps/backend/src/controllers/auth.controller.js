@@ -472,6 +472,95 @@ async function listPasswordResets(req, res) {
   return successResponse(res, data, 'Password resets');
 }
 
+/**
+ * WhatsApp "View Order" magic link: signed token → vendor session (no password / OTP).
+ * Creates a vendor-role login from the vendor email when none exists yet.
+ */
+async function redeemVendorLink(req, res) {
+  const { verifyVendorOrderLink } = require('../lib/vendorOrderLink');
+  const { hashPassword } = require('../lib/password');
+  const Vendor = require('../models/Vendor');
+  const crypto = require('crypto');
+
+  let link;
+  try {
+    link = verifyVendorOrderLink(req.body?.token || req.query?.t);
+  } catch (err) {
+    throw new HttpError(err.statusCode || 401, err.message || 'Invalid vendor link');
+  }
+
+  const vendor = await Vendor.findOne({
+    _id: link.vendorId,
+    tenantId: link.tenantId,
+  }).setOptions({ skipTenantFilter: true });
+  if (!vendor || vendor.removed) throw new HttpError(404, 'Vendor not found for this link');
+
+  let user = await User.findOne({
+    tenantId: link.tenantId,
+    assignedVendorIds: vendor._id,
+  }).populate(POPULATE).setOptions({ skipTenantFilter: true });
+
+  if (!user) {
+    const email = String(vendor.email || '').trim().toLowerCase();
+    if (!email) {
+      throw new HttpError(400, 'Add an email on this vendor before WhatsApp login links can open the portal');
+    }
+    const byEmail = await User.findOne({ tenantId: link.tenantId, email })
+      .populate(POPULATE)
+      .setOptions({ skipTenantFilter: true });
+    if (byEmail) {
+      if (byEmail.roleId?.code && byEmail.roleId.code !== 'vendor') {
+        throw new HttpError(409, 'That vendor email belongs to a staff login');
+      }
+      user = byEmail;
+      if (!(user.assignedVendorIds || []).some((id) => String(id) === String(vendor._id))) {
+        user.assignedVendorIds = [...(user.assignedVendorIds || []), vendor._id];
+      }
+    } else {
+      const role = await Role.findOne({ tenantId: link.tenantId, code: 'vendor' })
+        .setOptions({ skipTenantFilter: true });
+      if (!role) throw new HttpError(400, 'Vendor role is not set up on this workspace');
+      const randomPass = `Wa-${crypto.randomBytes(18).toString('base64url')}!9A`;
+      user = await User.create({
+        tenantId: link.tenantId,
+        fullName: vendor.name || email,
+        email,
+        phone: vendor.phone || '',
+        passwordHash: await hashPassword(randomPass),
+        roleId: role._id,
+        status: 'active',
+        emailVerified: true,
+        assignedVendorIds: [vendor._id],
+      });
+      user = await loadUserById(user._id);
+    }
+  }
+
+  if (user.status === 'disabled') throw new HttpError(403, 'Account disabled');
+  if (user.roleId?.code && user.roleId.code !== 'vendor') {
+    throw new HttpError(403, 'This link is only for vendor logins');
+  }
+
+  user.lastLoginAt = new Date();
+  if (user.status === 'invited') user.status = 'active';
+  await user.save();
+
+  const session = await issueSession(req, res, user);
+  await recordFromReq(req, {
+    tenantId: link.tenantId,
+    action: 'auth.vendor_link',
+    resourceType: 'users',
+    resourceId: user._id,
+    resourceDisplay: user.email,
+    after: { orderNo: link.orderNo, via: 'whatsapp' },
+  });
+  return successResponse(res, {
+    ...session,
+    redirectTo: '/vendor/orders',
+    orderNo: link.orderNo,
+  }, 'Signed in');
+}
+
 module.exports = {
   login,
   demoLogin,
@@ -491,4 +580,5 @@ module.exports = {
   resetPassword,
   exitImpersonation,
   listPasswordResets,
+  redeemVendorLink,
 };

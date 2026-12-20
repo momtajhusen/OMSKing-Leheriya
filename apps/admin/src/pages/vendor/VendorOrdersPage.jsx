@@ -15,7 +15,7 @@ import VendorProductThumb from '../../components/vendor/VendorProductThumb';
 import VendorCourierPick, { resolveVendorCourier } from '../../components/vendor/VendorCourierPick';
 import Badge from '../../components/ui/Badge';
 import { DISPATCH_SLA_DAYS, DISPATCH_URGENT_MESSAGE, isDispatchOverdue } from '../../lib/vendorDispatchAlert';
-import { Save, Truck, Check, X, Inbox, MessageCircle } from 'lucide-react';
+import { Save, Truck, X, Inbox, MessageCircle, RotateCcw } from 'lucide-react';
 import Pagination, { useClientPage } from '../../components/ui/Pagination';
 
 const TABS = [
@@ -31,7 +31,7 @@ const tabStatus = {
   Delivered: ['Delivered'],
 };
 
-const EDITABLE = ['trackingNumber', 'courier', 'dispatchedDate', 'deliveryDate'];
+const EDITABLE = ['cost', 'trackingNumber', 'courier', 'dispatchedDate', 'deliveryDate'];
 
 export default function VendorOrdersPage() {
   const orders = useOrderStore((s) => s.orders);
@@ -48,6 +48,10 @@ export default function VendorOrdersPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkTracking, setBulkTracking] = useState('');
   const [bulkCourier, setBulkCourier] = useState('');
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnTracking, setReturnTracking] = useState('');
+  const [returnDate, setReturnDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [returnReason, setReturnReason] = useState('Defective piece');
   const [bulkOtherName, setBulkOtherName] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -65,7 +69,7 @@ export default function VendorOrdersPage() {
 
   const visibleRows = rows.map(view).filter((r) => {
     const matchesTab = activeTab === 'All' || (tabStatus[activeTab] || []).includes(r.status);
-    const date = String(r.assignedDate).slice(0, 10);
+    const date = String(r.orderDate || r.assignedDate || '').slice(0, 10);
     return matchesTab && (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
   });
   const paged = useClientPage(visibleRows);
@@ -85,6 +89,7 @@ export default function VendorOrdersPage() {
     const decision = vendorSaveAction(row);
     if (decision.error) return { error: `${row.orderId}: ${decision.error}` };
     const fields = {
+      cost: row.cost === '' || row.cost == null ? null : Number(row.cost),
       trackingNumber: row.trackingNumber,
       courier: row.courier,
       dispatchDate: row.dispatchedDate,
@@ -108,7 +113,7 @@ export default function VendorOrdersPage() {
       toast.error(next.error);
       return false;
     }
-    toast.success(action === 'accept' ? `${row.orderId} accepted` : `${row.orderId} rejected`);
+    toast.success(`${row.orderId} rejected`);
     return true;
   };
 
@@ -156,7 +161,7 @@ export default function VendorOrdersPage() {
   return (
     <VendorPage
       title="My Orders"
-      subtitle="Accept or reject each line. Fill tracking + courier and Save to dispatch. Tick rows that go in one parcel."
+      subtitle="Fill tracking + courier and Save to dispatch. Reject a line if you cannot supply it. Tick rows that go in one parcel."
       action={(
         <Button type="button" onClick={() => saveMany(dirtyRows)} disabled={dirtyRows.length === 0 || busy === 'bulk'}>
           <Save className="h-4 w-4 mr-2" />
@@ -212,7 +217,7 @@ export default function VendorOrdersPage() {
       {selectedIds.length > 0 && (
         <VendorBulkBar>
           <div className="flex flex-wrap items-end gap-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-900 dark:text-emerald-100">
+            <div className="flex h-9 items-center gap-2 text-sm font-semibold text-emerald-900 dark:text-emerald-100">
               <Truck className="h-4 w-4" />
               One parcel, one tracking
             </div>
@@ -222,14 +227,31 @@ export default function VendorOrdersPage() {
             </div>
             <VendorCourierPick
               className="min-w-[12rem]"
+              showHint={false}
               value={bulkCourier}
               otherName={bulkOtherName}
               onChange={(next) => { setBulkCourier(next); if (next !== 'Other') setBulkOtherName(''); }}
               onOtherName={setBulkOtherName}
             />
-            <Button onClick={applyBulkTracking} disabled={busy === 'bulk'}>Apply to {selectedIds.length} selected</Button>
-            <Button variant="ghost" onClick={() => setSelectedIds([])}>Clear</Button>
+            <Button className="h-9" onClick={applyBulkTracking} disabled={busy === 'bulk'}>Apply to {selectedIds.length} selected</Button>
+            <Button
+              className="h-9"
+              variant="outline"
+              onClick={() => {
+                setReturnTracking('');
+                setReturnDate(new Date().toISOString().slice(0, 10));
+                setReturnReason('Defective piece');
+                setReturnOpen(true);
+              }}
+            >
+              <RotateCcw className="h-4 w-4 mr-1" />
+              Return
+            </Button>
+            <Button className="h-9" variant="ghost" onClick={() => setSelectedIds([])}>Clear</Button>
           </div>
+          <p className="mt-1.5 text-[11px] text-muted-foreground">
+            Your courier. Vendor parcels are not booked on OMSKing accounts.
+          </p>
         </VendorBulkBar>
       )}
 
@@ -247,10 +269,10 @@ export default function VendorOrdersPage() {
                 <TableHead className="h-9 px-2 w-10">
                   <input type="checkbox" className="h-4 w-4 align-middle" checked={allVisibleSelected} onChange={toggleAllVisible} aria-label="Select all orders" />
                 </TableHead>
-                <TableHead className="h-9 px-2">Assigned</TableHead>
+                <TableHead className="h-9 px-2">Order Date</TableHead>
                 <TableHead className="h-9 px-2">Order ID</TableHead>
                 <TableHead className="h-9 px-2">Photo</TableHead>
-                <TableHead className="h-9 px-2">Price</TableHead>
+                <TableHead className="h-9 px-2 w-28">Cost</TableHead>
                 <TableHead className="h-9 px-2 w-36">Courier</TableHead>
                 <TableHead className="h-9 px-2 w-48">Tracking ID</TableHead>
                 <TableHead className="h-9 px-2 w-40">
@@ -269,21 +291,30 @@ export default function VendorOrdersPage() {
                 const base = rows.find((r) => r.id === row.id);
                 const overdue = isDispatchOverdue(row);
                 const dirty = isDirty(base);
-                const pending = row.status === 'Pending Acceptance';
-                const locked = pending || row.status === 'Rejected' || row.status === 'Delivered';
+                const canReject = row.status === 'Accepted' || row.status === 'Ready to Dispatch';
+                const locked = row.status === 'Rejected' || row.status === 'Delivered';
                 return (
                   <TableRow key={row.id} className={dirty ? 'bg-amber-50/70 dark:bg-amber-950/20' : overdue ? 'bg-rose-50/60 dark:bg-rose-950/20' : ''}>
                     <TableCell className="p-2">
                       <input type="checkbox" className="h-4 w-4 align-middle" checked={selectedIds.includes(row.id)} onChange={() => toggleRow(row.id)} aria-label={`Select order ${row.orderId}`} disabled={locked} />
                     </TableCell>
-                    <TableCell className="p-2 whitespace-nowrap">{row.assignedDate ? formatDate(row.assignedDate) : '—'}</TableCell>
+                        <TableCell className="p-2 whitespace-nowrap">{row.orderDate ? formatDate(row.orderDate) : '—'}</TableCell>
                     <TableCell className="p-2 font-medium whitespace-nowrap">
                       {row.orderId}
-                      <div className="text-xs text-muted-foreground">{row.product}</div>
-                      <div className="text-[11px] text-muted-foreground">{row.sku}{row.customerCity ? ` · ${row.customerCity}` : ''}</div>
                     </TableCell>
                     <TableCell className="p-2"><VendorProductThumb name={row.product} sku={row.sku} src={row.imageUrl} /></TableCell>
-                    <TableCell className="p-2 whitespace-nowrap">{formatINR(row.assignPrice)}</TableCell>
+                    <TableCell className="p-1">
+                      <Input
+                        className="h-9"
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={row.cost}
+                        disabled={locked}
+                        onChange={(e) => updateCell(row.id, 'cost', e.target.value)}
+                        placeholder="Cost"
+                      />
+                    </TableCell>
                     <TableCell className="p-1">
                       <Input className="h-9" value={row.courier} disabled={locked} onChange={(e) => updateCell(row.id, 'courier', e.target.value)} placeholder="Courier" />
                     </TableCell>
@@ -298,19 +329,12 @@ export default function VendorOrdersPage() {
                     </TableCell>
                     <TableCell className="p-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {pending ? (
-                          <>
-                            <Button type="button" size="sm" disabled={busy === row.id} onClick={() => respond(row, 'accept')}>
-                              <Check className="h-4 w-4 mr-1" />
-                              Accept
-                            </Button>
-                            <Button type="button" size="sm" variant="outline" onClick={() => { setRejectFor(row); setRejectReason(''); }}>
-                              <X className="h-4 w-4 mr-1" />
-                              Reject
-                            </Button>
-                          </>
-                        ) : (
-                          <Badge variant={row.status === 'Rejected' ? 'destructive' : 'outline'} title={row.rejectReason}>{row.status}</Badge>
+                        <Badge variant={row.status === 'Rejected' ? 'destructive' : 'outline'} title={row.rejectReason}>{row.status}</Badge>
+                        {canReject && (
+                          <Button type="button" size="sm" variant="outline" disabled={busy === row.id} onClick={() => { setRejectFor(row); setRejectReason(''); }}>
+                            <X className="h-4 w-4 mr-1" />
+                            Reject
+                          </Button>
                         )}
                         {!locked && (
                           <Button type="button" size="sm" variant={dirty ? 'default' : 'outline'} disabled={!dirty || busy === row.id} onClick={() => saveRow(base)}>
@@ -348,6 +372,60 @@ export default function VendorOrdersPage() {
         )}
       >
         <Input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Out of stock / cannot make in time…" />
+      </Modal>
+
+      <Modal
+        open={returnOpen}
+        onOpenChange={(open) => !open && setReturnOpen(false)}
+        title="Create Return"
+        description={`Create return for ${selectedIds.length} selected order${selectedIds.length === 1 ? '' : 's'} (defective piece).`}
+        footer={(
+          <>
+            <Button variant="outline" onClick={() => setReturnOpen(false)}>Cancel</Button>
+            <Button
+              disabled={!returnTracking.trim() || busy === 'return'}
+              onClick={async () => {
+                const picked = rows.filter((r) => selectedIds.includes(r.id));
+                if (!picked.length) return;
+                setBusy('return');
+                try {
+                  for (const row of picked) {
+                    await vendorUpdate(row.masterId, row.id, {
+                      action: 'return',
+                      trackingNumber: returnTracking.trim(),
+                      dispatchDate: returnDate,
+                      reason: returnReason.trim() || 'Defective piece',
+                    });
+                  }
+                  toast.success(`Return created for ${picked.length} order${picked.length === 1 ? '' : 's'}`);
+                  setReturnOpen(false);
+                  setSelectedIds([]);
+                } catch (err) {
+                  toast.error(err?.message || 'Could not create return');
+                } finally {
+                  setBusy('');
+                }
+              }}
+            >
+              Create Return
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">Tracking ID</label>
+            <Input value={returnTracking} onChange={(e) => setReturnTracking(e.target.value)} placeholder="Return tracking number" />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">Date of Dispatch</label>
+            <Input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">Reason</label>
+            <Input value={returnReason} onChange={(e) => setReturnReason(e.target.value)} placeholder="Defective piece" />
+          </div>
+        </div>
       </Modal>        </>
       )}
     </VendorPage>

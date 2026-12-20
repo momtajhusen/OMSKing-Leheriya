@@ -92,6 +92,11 @@ export const ROUTE_DEFS = {
       label: 'Reset Password',
       component: lazy(() => import('../pages/auth/ResetPasswordPage')),
     },
+    {
+      path: '/auth/vendor-link',
+      label: 'Vendor link',
+      component: lazy(() => import('../pages/auth/VendorLinkPage')),
+    },
   ],
   admin: [
     {

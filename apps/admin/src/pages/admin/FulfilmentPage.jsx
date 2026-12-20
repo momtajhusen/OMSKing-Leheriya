@@ -95,7 +95,7 @@ function LineCost({ line }) {
       toast.error(res.error);
       return;
     }
-    setCost({ loading: false, editable: false, source: res.source, error: '' });
+    setCost({ loading: false, editable: true, source: res.source, error: '' });
     setCostValue(String(res.cost));
     toast.success(res.message || 'Cost saved');
   };

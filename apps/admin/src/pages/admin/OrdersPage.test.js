@@ -14,6 +14,7 @@ test('Shopify order tags render under the OMS id on the list', () => {
   assert.match(cell, /\(order\.tags \|\| \[\]\)\.filter\(\(tag\) => !isMyntraManagedTag\(tag\)\)\.length/);
   assert.match(cell, /order\.tags\.filter\(\(tag\) => !isMyntraManagedTag\(tag\)\)\.map\(\(tag\)/);
   assert.match(cell, /\{tag\}/);
+  assert.match(cell, /orderTagBadgeClass\(tag\)/);
 });
 
 test('orders have Shipway-style Pickup & Manifest, In Transit, Delivered and RTO tabs with counts', () => {

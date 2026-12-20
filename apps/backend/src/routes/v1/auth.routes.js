@@ -20,6 +20,23 @@ router.post(
 );
 router.post('/demo', asyncHandler(auth.demoLogin));
 router.post(
+  '/vendor-link',
+  body('token').trim().notEmpty().withMessage('Vendor link token is required'),
+  validate,
+  asyncHandler(auth.redeemVendorLink),
+);
+/** Mobile WhatsApp opens GET links — bounce to the app page that finishes sign-in. */
+router.get('/vendor-link/open', asyncHandler(async (req, res) => {
+  const { publicAppUrlSync } = require('../../services/platformSettings.service');
+  await require('../../services/platformSettings.service').ensureCached();
+  const token = String(req.query.t || '').trim();
+  const base = publicAppUrlSync();
+  if (!token) {
+    return res.redirect(302, `${base}/auth/login`);
+  }
+  return res.redirect(302, `${base}/auth/vendor-link?t=${encodeURIComponent(token)}`);
+}));
+router.post(
   '/register',
   body('plan').optional().isIn(['starter', 'growth', 'enterprise']).withMessage('Choose Starter, Growth, or Enterprise'),
   body('name').trim().isLength({ min: 2 }).withMessage('Full name must be at least 2 characters'),

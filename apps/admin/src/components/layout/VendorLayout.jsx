@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '../../lib/utils';
 import {
-  Package, ShoppingCart, RotateCcw, Settings, LayoutDashboard, LogOut, Sun, Moon, Maximize, Minimize, Menu, X,
+  ShoppingCart, RotateCcw, Settings, LayoutDashboard, LogOut, Sun, Moon, Maximize, Minimize, Menu, X,
 } from 'lucide-react';
 import useThemeStore from '../../stores/themeStore';
 import { useAuth } from '../../hooks/useAuth';
@@ -19,7 +19,6 @@ const vendorRoutes = [
   { path: '/vendor/dashboard', label: 'Home', icon: LayoutDashboard },
   { path: '/vendor/orders', label: 'Orders', icon: ShoppingCart },
   { path: '/vendor/returns', label: 'Returns', icon: RotateCcw },
-  { path: '/vendor/products', label: 'Stock', icon: Package },
   { path: '/vendor/settings', label: 'Settings', icon: Settings },
 ];
 

@@ -134,17 +134,20 @@ test.after(async () => {
 });
 
 test('Assignment line shows the Shopify purchase cost and keeps it on the line', async () => {
+  const pushed = [];
   shopify.readVariantCost = async (_creds, opts) => (opts.variantId === '111' ? 600 : null);
+  shopify.pushVariantCost = async (_creds, opts) => { pushed.push(opts); return { cost: opts.cost }; };
   const res = await api('GET', '/api/v1/orders/COST-1/sub-orders/COST-1-1/cost');
   assert.equal(res.status, 200);
   assert.deepEqual(
     { cost: res.body.data.cost, source: res.body.data.source, editable: res.body.data.editable },
-    { cost: 600, source: 'shopify', editable: false },
+    { cost: 600, source: 'shopify', editable: true },
   );
   const saved = await Order.findOne({ tenantId, orderNo: 'COST-1' }).setOptions({ skipTenantFilter: true });
   assert.equal(saved.subOrders[0].cost, 600);
-  const blocked = await api('PUT', '/api/v1/orders/COST-1/sub-orders/COST-1-1/cost', { cost: 500 });
-  assert.equal(blocked.status, 409);
+  const edited = await api('PUT', '/api/v1/orders/COST-1/sub-orders/COST-1-1/cost', { cost: 500 });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.data.cost, 500);
 });
 
 test('blank Shopify cost can be filled on Assignment and is written to Shopify', async () => {

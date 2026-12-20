@@ -215,5 +215,5 @@ test('vendor reject needs a reason and the line can be assigned again', async ()
   });
   const moved = again.subOrders.find((sub) => sub.id === 'SHP-SPLIT-2');
   assert.equal(moved.assignedVendor, 'Vendor A');
-  assert.equal(moved.vendorStatus, 'Pending Acceptance');
+  assert.equal(moved.vendorStatus, 'Accepted');
 });

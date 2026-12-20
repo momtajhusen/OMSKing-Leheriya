@@ -20,8 +20,9 @@ import { PERMISSIONS } from '../../constants/permissions';
 import { FileText, Printer, ArrowLeft, Store, RotateCcw, CheckCircle, Pencil, RefreshCw, ChevronDown } from 'lucide-react';
 import { isChannelManaged, isMyntraChannel, packetIdOf, openMyntraDocument, openMyntraLabelAndInvoice, openAmazonLabel, openBlankTab, setTabStatus } from '../../lib/channelOrders';
 import { myntraAlertTags, isMyntraManagedTag } from '../../lib/myntraHyperlocal';
+import { orderTagBadgeClass } from '../../lib/orderTagBadge';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
-import { amazonLabelStep, trackingOf, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote } from '../../lib/shippingStatus';
+import { amazonLabelStep, trackingOf, courierChoice, courierOptionText, labelRequest, manifestPrintHtml, pickupSlotText, rateNote, canCancelLabel } from '../../lib/shippingStatus';
 import { openPrintHtml } from '../../lib/orderPrint';
 import { shortOrderId, shortSubOrderId } from '../../lib/orderIds';
 import { vendorPick, mappedVendor, pendingAssigns, vendorSaveAction } from '../../lib/vendorLines';
@@ -181,6 +182,14 @@ export default function OrderDetailPage() {
       .catch(() => { if (live) setHistory(null); });
     return () => { live = false; };
   }, [masterId, detailReady]);
+
+  if (!order && !detailReady) {
+    return (
+      <div className="p-6">
+        <PageLoader label="Loading order..." />
+      </div>
+    );
+  }
 
   if (!order) {
     return (
@@ -666,7 +675,11 @@ export default function OrderDetailPage() {
             )}
             <Badge variant="outline">{order.channel}</Badge>
             {(order.tags || []).filter((tag) => !isMyntraManagedTag(tag)).map((tag) => (
-              <Badge key={tag} variant="secondary" className="rounded-sm font-normal">
+              <Badge
+                key={tag}
+                variant={orderTagBadgeClass(tag) ? 'default' : 'secondary'}
+                className={`rounded-sm font-normal ${orderTagBadgeClass(tag)}`.trim()}
+              >
                 {tag}
               </Badge>
             ))}
@@ -884,7 +897,7 @@ export default function OrderDetailPage() {
                 Print Label
               </DropdownMenuItem>
             )}
-            {canMakeLabel && !channelManaged && !amazonOrder && Boolean(String(order.awb || '').trim()) && !order.pickedUpAt && (
+            {canMakeLabel && !channelManaged && !amazonOrder && canCancelLabel(order) && (
               <DropdownMenuItem disabled={busy === 'cancel-label'} onClick={runCancelLabel}>
                 {busy === 'cancel-label' ? 'Cancelling…' : 'Cancel Label'}
               </DropdownMenuItem>
@@ -1117,7 +1130,11 @@ export default function OrderDetailPage() {
               {(order.tags || []).length ? (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {(order.tags || []).map((tag) => (
-                    <Badge key={tag} variant="secondary" className="rounded-sm font-normal">
+                    <Badge
+                      key={tag}
+                      variant={orderTagBadgeClass(tag) ? 'default' : 'secondary'}
+                      className={`rounded-sm font-normal ${orderTagBadgeClass(tag)}`.trim()}
+                    >
                       {tag}
                     </Badge>
                   ))}

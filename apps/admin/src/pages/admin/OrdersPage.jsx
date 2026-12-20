@@ -23,6 +23,7 @@ import { usePermissions } from '../../hooks/usePermissions';
 import { PERMISSIONS } from '../../constants/permissions';
 import { isChannelManaged, isMyntraChannel, isAmazonChannel, packetIdOf, openMyntraDocument, openMyntraLabelAndInvoice, openAmazonLabel, openBlankTab, setTabStatus, syncAllChannelOrders, pullOrdersNow } from '../../lib/channelOrders';
 import { myntraAlertTags, isMyntraManagedTag } from '../../lib/myntraHyperlocal';
+import { orderTagBadgeClass } from '../../lib/orderTagBadge';
 import { channelIssuesInvoice } from '../../lib/channelInvoice';
 import { downloadCsv, istDate } from '../../lib/orderMetrics';
 import { shipWarehouseTag } from '../../lib/channelWarehouse';
@@ -743,7 +744,11 @@ export default function OrdersPage() {
                       {(order.tags || []).filter((tag) => !isMyntraManagedTag(tag)).length > 0 && (
                         <div className="mt-1 flex flex-wrap gap-1">
                           {order.tags.filter((tag) => !isMyntraManagedTag(tag)).map((tag) => (
-                            <Badge key={tag} variant="secondary" className="rounded-sm px-1.5 py-0 text-[10px] font-normal">
+                            <Badge
+                              key={tag}
+                              variant={orderTagBadgeClass(tag) ? 'default' : 'secondary'}
+                              className={`rounded-sm px-1.5 py-0 text-[10px] font-normal ${orderTagBadgeClass(tag)}`.trim()}
+                            >
                               {tag}
                             </Badge>
                           ))}

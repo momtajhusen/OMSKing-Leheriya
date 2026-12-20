@@ -37,13 +37,22 @@ function fromNameSync() {
   return String(cache?.fromName || 'OMSKing').trim() || 'OMSKing';
 }
 
-function loginUrlSync() {
+function publicAppUrlSync() {
   const saved = String(cache?.publicAppUrl || '').trim().replace(/\/$/, '');
-  if (saved) return `${saved}/auth/login`;
+  if (saved) return saved;
   const web = (config.corsOrigins || []).find((origin) => origin.startsWith('https://'))
     || (config.corsOrigins || [])[0]
     || 'http://localhost:5173';
-  return `${web}/auth/login`;
+  return String(web || '').replace(/\/$/, '') || 'http://localhost:5173';
+}
+
+function loginUrlSync() {
+  return `${publicAppUrlSync()}/auth/login`;
+}
+
+async function ensureCached() {
+  if (!cache) await loadRow();
+  return cache;
 }
 
 async function trialLengthDays() {
@@ -151,5 +160,7 @@ module.exports = {
   orderPullMinutes,
   emailBrandSync,
   fromNameSync,
+  publicAppUrlSync,
   loginUrlSync,
+  ensureCached,
 };

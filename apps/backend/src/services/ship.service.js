@@ -823,7 +823,10 @@ async function cancelShopifyLabel(tenantId, orderNo, { releaseReserve = false, d
     );
   }
 
-  const moved = leftWarehouse(order) || (MOVED_SCANS.includes(shipment.deliveryStatus) && !falsePrePickupNdr(shipment));
+  // Mark Dispatched stamps pickedUpAt before Schedule Pickup — that alone must not block Cancel Label.
+  // Block only on real courier movement (scan) or a hard left-warehouse order status.
+  const moved = LEFT_STATUS.test(order.status || '')
+    || (MOVED_SCANS.includes(shipment.deliveryStatus) && !falsePrePickupNdr(shipment));
   if (moved) {
     throw new HttpError(400, 'The courier already picked this parcel up, so the label cannot be cancelled. Mark it RTO instead.');
   }

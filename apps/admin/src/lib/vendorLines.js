@@ -17,9 +17,11 @@ export function vendorLines(orders, vendorNames) {
       sku: sub.sku,
       qty: sub.qty || 1,
       imageUrl: sub.imageUrl,
-      assignPrice: Number(sub.price) || 0,
-      status: sub.vendorStatus || 'Pending Acceptance',
+      cost: sub.cost != null ? String(sub.cost) : '',
+      assignPrice: Number(sub.cost) || 0,
+      status: !sub.vendorStatus || sub.vendorStatus === 'Pending Acceptance' ? 'Accepted' : sub.vendorStatus,
       rejectReason: sub.rejectReason || '',
+      orderDate: order.orderDate || order.createdAt || sub.assignedDate || '',
       assignedDate: sub.assignedDate || '',
       trackingNumber: sub.trackingNumber || '',
       courier: sub.courier || '',
@@ -61,7 +63,7 @@ export function rowsWithSharedTracking(rows, selectedIds, tracking, courier) {
 
 export function vendorReturnLines(orders, vendorNames) {
   return vendorLines(orders, vendorNames)
-    .filter((row) => row.reversePickup || CANCELLED.includes(row.orderStatus));
+    .filter((row) => row.reversePickup && String(row.reversePickup.returnId || '').startsWith('RET-'));
 }
 
 export function vendorCatalog(orders, vendorNames) {

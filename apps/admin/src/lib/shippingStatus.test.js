@@ -2,10 +2,19 @@ import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  amazonLabelStep, courierChoice, courierDeskCard, courierKey, courierOptionText, labelRequest, rateNote, pickupSlotText, shipmentMatchesCourier, shipmentStatus, splitLabelOrders, canHandOver, manifestFile, manifestPrintHtml, MANIFEST_COLUMNS,
+  amazonLabelStep, courierChoice, courierDeskCard, courierKey, courierOptionText, labelRequest, rateNote, pickupSlotText, shipmentMatchesCourier, shipmentStatus, splitLabelOrders, canHandOver, canCancelLabel, manifestFile, manifestPrintHtml, MANIFEST_COLUMNS,
 } from './shippingStatus.js';
 
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+
+test('Cancel Label stays after Mark Dispatched / ready for pickup until a courier scan', () => {
+  const at = '2026-12-15T10:00:00Z';
+  const ready = { status: 'Dispatched', awb: 'PRDO1', pickedUpAt: at, labelGeneratedAt: at };
+  assert.equal(canCancelLabel(ready), true);
+  assert.equal(canCancelLabel({ ...ready, trackingScan: { deliveryStatus: 'picked_up' } }), false);
+  assert.equal(canCancelLabel({ status: 'In transit', awb: 'X1' }), false);
+  assert.equal(canCancelLabel({ status: 'Dispatched', awb: '' }), false);
+});
 
 test('an order with a label and AWB that is not picked up yet is Label generated; the other states stay', () => {
   const at = '2026-11-05T10:00:00Z';

@@ -70,25 +70,68 @@ function operationalEmail({ title, detail }) {
 }
 
 /** Same layout as vendor WhatsApp: product photo, then Order ID + Order Date. */
-function vendorOrderEmail({ orderLabel, orderDate, imageUrl }) {
+/**
+ * Vendor assign mail. Gmail often blocks remote Shopify images — embed as CID when fetch works.
+ */
+async function vendorOrderEmail({ orderLabel, orderDate, imageUrl, orderUrl }) {
   const label = String(orderLabel || '').trim() || '#ORDER';
   const date = String(orderDate || '').trim();
+  const url = String(orderUrl || '').trim();
   const caption = [
     `🛒 Order ID: ${label}`,
     date ? `📅 Order Date: ${date}` : '',
   ].filter(Boolean).join('\n');
+  const text = [caption, url ? `View Order: ${url}` : ''].filter(Boolean).join('\n');
+
   const img = String(imageUrl || '').trim();
-  const photo = /^https?:\/\//i.test(img)
-    ? `<p style="margin:0 0 16px;"><img src="${esc(img)}" alt="Order item" width="480" style="display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #d5e4dc;" /></p>`
+  let photo = '';
+  const attachments = [];
+  if (/^https?:\/\//i.test(img)) {
+    let embedded = false;
+    try {
+      const res = await fetch(img, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+        headers: { Accept: 'image/*,*/*' },
+      });
+      if (res.ok) {
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length > 32 && buf.length < 5_000_000) {
+          const contentType = String(res.headers.get('content-type') || 'image/jpeg')
+            .split(';')[0]
+            .trim() || 'image/jpeg';
+          attachments.push({
+            filename: 'product.jpg',
+            content: buf,
+            contentType,
+            cid: 'vendor-order-image',
+          });
+          photo = `<p style="margin:0 0 16px;"><img src="cid:vendor-order-image" alt="Order item" width="480" style="display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #d5e4dc;" /></p>`;
+          embedded = true;
+        }
+      }
+    } catch {
+      /* remote URL fallback below */
+    }
+    if (!embedded) {
+      photo = `<p style="margin:0 0 16px;"><img src="${esc(img)}" alt="Order item" width="480" style="display:block;width:100%;max-width:480px;height:auto;border-radius:12px;border:1px solid #d5e4dc;" /></p>`;
+    }
+  }
+
+  const linkHtml = /^https?:\/\//i.test(url)
+    ? `<p style="margin:18px 0 0;"><a href="${esc(url)}" style="display:inline-block;background:#0D5C45;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:8px;">View Order</a></p>`
     : '';
+
   return {
     subject: `OMSKing · Vendor order ${label}`,
-    text: caption,
+    text,
+    attachments,
     html: wrap({
       title: `Vendor order ${label}`,
       bodyHtml: `
         ${photo}
         <p style="margin:0;color:#12241d;font-size:16px;line-height:1.7;font-weight:700;white-space:pre-line;">${esc(caption)}</p>
+        ${linkHtml}
       `,
     }),
   };

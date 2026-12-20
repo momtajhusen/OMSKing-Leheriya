@@ -167,6 +167,53 @@ test('NOT-003 on and NOT-004 off sends one dispatch message and nothing on the s
   assert.equal(await NotificationDelivery.countDocuments({ tenantId: tenant._id, eventKey: 'NOT-003', channel: 'email' }).setOptions({ skipTenantFilter: true }), 1);
 });
 
+test('vendor reject sends the company WhatsApp and email with the order id', async () => {
+  const tenant = await Tenant.create({
+    name: 'Reject shop',
+    slug: `reject-${Date.now()}`,
+    kind: 'merchant',
+    legalEntity: { email: COMPANY_MAIL },
+  });
+  await Vendor.create({ tenantId: tenant._id, name: 'Raj Prints', nameNorm: 'raj prints', phone: '919111111111' });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-R1',
+    channel: 'Shopify',
+    source: 'manual',
+    customer: 'Buyer',
+    subOrders: [{
+      id: 'SHP-R1-1', index: 1, sku: 'K1', qty: 1, assignedVendor: 'Raj Prints', vendorStatus: 'Accepted', assignedDate: '2026-12-19',
+    }],
+  });
+  await saveNotificationSettings(tenant._id, {
+    gmailUser: COMPANY_MAIL,
+    gmailAppPassword: GMAIL_PASS,
+    whatsappPhoneNumberId: '555',
+    whatsappToken: WA_TOKEN,
+    whatsappTo: COMPANY_WA,
+  });
+
+  const transport = capture();
+  const res = fakeRes();
+  await vendorUpdate({
+    tenantId: tenant._id,
+    skipTenantFilter: false,
+    params: { orderId: order.orderNo, subOrderId: 'SHP-R1-1' },
+    body: { action: 'reject', reason: 'Out of stock' },
+    notifyDeps: transport.deps,
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(transport.mails.length, 1);
+  assert.equal(transport.mails[0].to, COMPANY_MAIL);
+  assert.match(transport.mails[0].subject, /SHP-R1-1/);
+  assert.match(transport.mails[0].text, /Raj Prints/);
+  assert.match(transport.mails[0].text, /Out of stock/);
+  assert.equal(transport.whatsapps.length, 1);
+  assert.equal(transport.whatsapps[0].to, COMPANY_WA);
+  assert.match(transport.whatsapps[0].text, /SHP-R1-1/);
+  assert.match(transport.whatsapps[0].text, /rejected/i);
+});
+
 test('NOT-009 goes to the owner, the vendor group stays separate, and a retry does not send again', async () => {
   const tenant = await Tenant.create({
     name: 'Assign shop',
@@ -208,7 +255,7 @@ test('NOT-009 goes to the owner, the vendor group stays separate, and a retry do
   assert.equal(transport.telegrams.filter((row) => row.chatId === VENDOR_CHAT).length, 1);
   assert.equal(transport.telegrams.filter((row) => row.chatId === OWNER_CHAT).length, 1);
   assert.equal(transport.telegrams.length, 2);
-  assert.equal(transport.mails.filter((row) => row.to === COMPANY_MAIL).length, 1);
+  assert.equal(transport.mails.filter((row) => row.to === COMPANY_MAIL).length, 0);
   assert.equal(transport.mails.some((row) => row.to === CUSTOMER_MAIL || row.to === 'raj@vendor.test'), false);
 
   const vendorRows = await NotificationDelivery.find({ tenantId: tenant._id, eventKey: 'NOT-002', channel: 'telegram' }).setOptions({ skipTenantFilter: true });
@@ -463,6 +510,7 @@ test('vendor assign WhatsApp uses Interakt and the vendor phone', async () => {
   assert.equal(body.data.mediaUrl, 'https://cdn.shopify.com/s/files/dupatta.jpg');
   assert.match(body.data.message, /🛒 Order ID: #70905-1/);
   assert.match(body.data.message, /📅 Order Date: 05-12-2026/);
+  assert.doesNotMatch(body.data.message, /View Order|https?:\/\//, 'WhatsApp shows only Order ID and Order Date');
   assert.equal(calls.some((call) => String(call.body || '').includes(COMPANY_WA)), false);
 });
 
@@ -561,31 +609,135 @@ test('vendor assign Gmail matches WhatsApp: product image plus Order ID and Orde
       imageUrl: 'https://cdn.shopify.com/s/files/dupatta.jpg',
     }],
   });
-  const caption = vendorWhatsappCaption(order, order.subOrders[0]);
-  assert.equal(caption, '🛒 Order ID: #70905-1\n📅 Order Date: 05-12-2026');
+  const { vendorOrderUrl } = require('../src/services/notify.service');
+  const vendorRow = await Vendor.findOne({ tenantId: tenant._id, nameNorm: 'photo vendor' });
+  const linkCtx = { tenantId: tenant._id, vendorId: vendorRow._id };
+  const orderUrl = vendorOrderUrl(order, linkCtx);
+  const caption = vendorWhatsappCaption(order, order.subOrders[0], linkCtx);
+  assert.equal(
+    caption,
+    '🛒 Order ID: #70905-1\n📅 Order Date: 05-12-2026',
+  );
+  assert.match(orderUrl, /\/auth\/vendor-link\?t=/);
   assert.equal(vendorOrderImage(order, order.subOrders[0]), 'https://cdn.shopify.com/s/files/dupatta.jpg');
 
-  const letter = vendorOrderEmail({
-    orderLabel: vendorOrderLabel(order, order.subOrders[0]),
-    orderDate: vendorOrderDate(order),
-    imageUrl: vendorOrderImage(order, order.subOrders[0]),
-  });
+  const tinyJpeg = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBEQCEAwA/AL+AAf/Z',
+    'base64',
+  );
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => {
+    if (String(url).includes('dupatta.jpg')) {
+      return {
+        ok: true,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'image/jpeg' : null) },
+        arrayBuffer: async () => tinyJpeg,
+      };
+    }
+    return originalFetch(url);
+  };
+  let letter;
+  try {
+    letter = await vendorOrderEmail({
+      orderLabel: vendorOrderLabel(order, order.subOrders[0]),
+      orderDate: vendorOrderDate(order),
+      imageUrl: vendorOrderImage(order, order.subOrders[0]),
+      orderUrl,
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
   assert.match(letter.subject, /#70905-1/);
   assert.match(letter.text, /🛒 Order ID: #70905-1/);
   assert.match(letter.text, /📅 Order Date: 05-12-2026/);
-  assert.match(letter.html, /cdn\.shopify\.com\/s\/files\/dupatta\.jpg/);
+  assert.match(letter.text, /View Order: https?:\/\/\S+\/auth\/vendor-link\?t=/);
+  assert.match(letter.html, /href="https?:\/\/[^"]+\/auth\/vendor-link\?t=/);
+  assert.match(letter.html, /cid:vendor-order-image/);
+  assert.equal(letter.attachments?.length, 1);
+  assert.equal(letter.attachments[0].cid, 'vendor-order-image');
   assert.match(letter.html, /Order ID/);
   assert.match(letter.html, /#70905-1/);
   assert.match(letter.html, /05-12-2026/);
 
+  global.fetch = async (url) => {
+    if (String(url).includes('dupatta.jpg')) {
+      return {
+        ok: true,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-type' ? 'image/jpeg' : null) },
+        arrayBuffer: async () => tinyJpeg,
+      };
+    }
+    return originalFetch(url);
+  };
+  try {
+    const transport = capture();
+    const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0], transport.deps);
+    assert.equal(note.email, 'sent');
+    assert.equal(transport.mails.length, 1);
+    assert.equal(transport.mails[0].to, 'photo.vendor@example.com');
+    assert.match(transport.mails[0].html, /cid:vendor-order-image/);
+    assert.equal(transport.mails[0].attachments?.length, 1);
+    assert.match(transport.mails[0].html, /#70905-1/);
+    assert.match(transport.mails[0].text, /🛒 Order ID: #70905-1/);
+    assert.match(transport.mails[0].html, /View Order/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('vendor Gmail pulls product photo from catalog when the order line has no imageUrl', async () => {
+  const Product = require('../src/models/Product');
+  const MasterSku = require('../src/models/MasterSku');
+  const tenant = await Tenant.create({
+    name: 'Catalog photo mail',
+    slug: `vcatalog-${Date.now()}`,
+    kind: 'merchant',
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Catalog Vendor',
+    nameNorm: 'catalog vendor',
+    email: 'catalog.vendor@example.com',
+    phone: '919222233344',
+  });
+  await saveNotificationSettings(tenant._id, {
+    gmailUser: COMPANY_MAIL,
+    gmailAppPassword: GMAIL_PASS,
+    events: {
+      'NOT-002': { telegram: false, email: true, whatsapp: false, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  const product = await Product.create({
+    tenantId: tenant._id,
+    name: 'Modal Silk Top',
+    images: ['https://cdn.shopify.com/s/files/catalog-modal.jpg'],
+  });
+  const master = await MasterSku.create({
+    tenantId: tenant._id,
+    productId: product._id,
+    code: 'LEHEABL32',
+    name: 'Modal Silk Top',
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-CATALOG-PHOTO',
+    channelOrderNo: '81234-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    createdAt: new Date('2026-12-16T10:00:00+05:30'),
+    items: [{ name: 'Modal Silk Top', sku: 'LEHEABL32', qty: 1, imageUrl: '', masterSkuId: master._id }],
+    subOrders: [{
+      id: 'SHP-CATALOG-PHOTO-1', index: 1, sku: 'LEHEABL32', qty: 1,
+      assignedVendor: 'Catalog Vendor', imageUrl: '', masterSkuId: master._id,
+    }],
+  });
   const transport = capture();
   const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0], transport.deps);
   assert.equal(note.email, 'sent');
-  assert.equal(transport.mails.length, 1);
-  assert.equal(transport.mails[0].to, 'photo.vendor@example.com');
-  assert.match(transport.mails[0].html, /cdn\.shopify\.com\/s\/files\/dupatta\.jpg/);
-  assert.match(transport.mails[0].html, /#70905-1/);
-  assert.match(transport.mails[0].text, /🛒 Order ID: #70905-1/);
+  assert.match(transport.mails[0].html, /catalog-modal\.jpg/);
+  assert.match(transport.mails[0].html, /#81234-1/);
+  assert.match(transport.mails[0].html, /Order Date/);
 });
 
 test('Interakt session 24h error falls back to the saved vendor Template', async () => {
@@ -654,12 +806,15 @@ test('Interakt session 24h error falls back to the saved vendor Template', async
   const messages = calls
     .filter((call) => call.url === 'https://api.interakt.ai/v1/public/message/')
     .map((call) => JSON.parse(call.body));
+  // Session Image first (photo + caption); Template only after the 24h window error.
   assert.equal(messages[0].type, 'Image');
   assert.equal(messages[1].type, 'Template');
   assert.equal(messages[1].template.name, 'vendor_order_alert');
   assert.equal(messages[1].template.languageCode, 'en');
   assert.deepEqual(messages[1].template.headerValues, ['https://cdn.shopify.com/s/files/saree.jpg']);
-  assert.deepEqual(messages[1].template.bodyValues, ['#80001-1', '05-12-2026']);
+  assert.equal(messages[1].template.bodyValues[0], '#80001-1');
+  assert.equal(messages[1].template.bodyValues[1], '05-12-2026');
+  assert.equal(messages[1].template.bodyValues.length, 2);
 });
 
 test('Interakt failure keeps the API message so ops know it is the 24h window', async () => {
@@ -706,6 +861,7 @@ test('Interakt failure keeps the API message so ops know it is the 24h window', 
   try {
     const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
     assert.equal(note.whatsapp, 'failed');
+    assert.equal(note.whatsappReason, 'no_template');
   } finally {
     global.fetch = original;
   }
@@ -713,4 +869,113 @@ test('Interakt failure keeps the API message so ops know it is the 24h window', 
     tenantId: tenant._id, eventKey: 'NOT-002', channel: 'whatsapp', status: 'failed',
   }).setOptions({ skipTenantFilter: true }).lean();
   assert.match(String(row?.error || ''), /24 hours|template/i);
+});
+
+test('Interakt template with View Order button passes buttonValues token and no raw URL in body', async () => {
+  const tenant = await Tenant.create({
+    name: 'Btn Tpl Shop',
+    slug: `btn-tpl-${Date.now()}`,
+    kind: 'merchant',
+    legalEntity: { email: COMPANY_MAIL },
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Btn Vendor',
+    nameNorm: 'btn vendor',
+    phone: '9111111111',
+  });
+  await saveNotificationSettings(tenant._id, {
+    whatsappToken: 'secret-btn',
+    whatsappTo: COMPANY_WA,
+    whatsappVendorTemplate: 'vendor_order_btn',
+    whatsappVendorTemplateLang: 'en',
+    events: {
+      'NOT-002': { telegram: false, email: false, whatsapp: true, other: false },
+      'NOT-009': { telegram: false, email: false, whatsapp: false, other: false },
+    },
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-BTN',
+    channelOrderNo: '80003-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    createdAt: new Date('2026-12-05T10:00:00+05:30'),
+    items: [{ name: 'Suit', sku: 'S2', qty: 1, imageUrl: 'https://cdn.shopify.com/s/files/suit.jpg' }],
+    subOrders: [{
+      id: 'SHP-BTN-1', index: 1, sku: 'S2', qty: 1, assignedVendor: 'Btn Vendor',
+      imageUrl: 'https://cdn.shopify.com/s/files/suit.jpg',
+    }],
+  });
+  const calls = [];
+  const original = global.fetch;
+  global.fetch = async (url, opts) => {
+    calls.push({ url: String(url), body: opts?.body });
+    if (String(url).includes('/track/users/')) {
+      return { ok: true, status: 202, json: async () => ({ result: true }) };
+    }
+    const parsed = JSON.parse(opts?.body || '{}');
+    if (parsed.type === 'Image' || parsed.type === 'Text') {
+      return { ok: false, status: 400, json: async () => ({ result: false, message: 'Customer has not messaged within last 24 hours' }) };
+    }
+    return { ok: true, status: 202, json: async () => ({ result: true, id: 'btn-1' }) };
+  };
+  try {
+    const note = await notifyVendorAssigned(tenant._id, order, order.subOrders[0]);
+    assert.equal(note.whatsapp, 'sent');
+  } finally {
+    global.fetch = original;
+  }
+  const tpl = calls
+    .filter((c) => c.url === 'https://api.interakt.ai/v1/public/message/')
+    .map((c) => JSON.parse(c.body))
+    .find((m) => m.type === 'Template');
+  assert.ok(tpl, 'template message sent');
+  assert.equal(tpl.template.name, 'vendor_order_btn');
+  assert.deepEqual(tpl.template.bodyValues, ['#80003-1', '05-12-2026']);
+  assert.ok(tpl.template.buttonValues?.['0']?.[0], 'dynamic URL button token passed');
+  assert.doesNotMatch(tpl.template.buttonValues['0'][0], /^https?:\/\//, 'button value is token suffix only');
+});
+
+test('vendor assign emails only the vendor and does not email the company owner address', async () => {
+  const tenant = await Tenant.create({
+    name: 'No Owner Assign Mail Co',
+    slug: `no-owner-assign-${Date.now()}`,
+    plan: 'growth',
+    status: 'active',
+    settings: {
+      mail: { gmailUser: 'omsking19@gmail.com' },
+    },
+  });
+  await Vendor.create({
+    tenantId: tenant._id,
+    name: 'Vendor Only Mail',
+    nameNorm: 'vendor only mail',
+    email: 'supplier@example.com',
+  });
+  await saveNotificationSettings(tenant._id, {
+    emailTo: 'omsking19@gmail.com',
+    events: {
+      'NOT-002': { telegram: false, email: true, whatsapp: false, other: false },
+      'NOT-009': { telegram: false, email: true, whatsapp: false, other: false },
+    },
+  });
+  const order = await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'SHP-NO-OWNER-MAIL',
+    channelOrderNo: '80004-LEH',
+    channel: 'Shopify',
+    source: 'manual',
+    items: [{ name: 'Suit', sku: 'BAN4', qty: 1 }],
+    subOrders: [{ id: 'SHP-NO-OWNER-MAIL-1', index: 1, sku: 'BAN4', qty: 1, assignedVendor: 'Vendor Only Mail' }],
+  });
+  const sent = [];
+  await notifyVendorAssigned(tenant._id, order, order.subOrders[0], {
+    mailer: async (msg) => {
+      sent.push(msg);
+      return { ok: true };
+    },
+  });
+  assert.equal(sent.length, 1, 'only vendor email should be sent');
+  assert.equal(sent[0].to, 'supplier@example.com');
 });

@@ -352,7 +352,8 @@ export default function NotificationsPage() {
                     placeholder="Approved Interakt template code, e.g. vendor_order_alert"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Body variables should be Order ID then Order Date. Image header uses the product photo URL when the template has a media header.
+                    Interakt template must use an Image header (product photo) and body like the vendor WhatsApp design:
+                    {' '}🛒 Order ID: {'{{1}}'} then 📅 Order Date: {'{{2}}'}. OMS sends the product image URL as the header and those two body values.
                   </p>
                 </div>
                 <div className="space-y-2">

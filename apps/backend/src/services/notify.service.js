@@ -78,6 +78,35 @@ function vendorOrderDate(order, now = new Date()) {
   }).format(date).replace(/\//g, '-');
 }
 
+/**
+ * WhatsApp magic-link host: API VPS serves the SPA (Hostinger omsking.* is often stale).
+ * Override with VENDOR_PORTAL_URL when needed.
+ */
+function vendorPortalBaseUrl() {
+  const fromEnv = String(process.env.VENDOR_PORTAL_URL || '').trim().replace(/\/$/, '');
+  if (fromEnv) return fromEnv;
+  return 'https://omskingapi.codersalpha.com';
+}
+
+/**
+ * Opens the vendor portal in the browser. When tenantId + vendorId are known (WhatsApp assign),
+ * the URL is a signed magic link that signs the vendor in without a password.
+ */
+function vendorOrderUrl(order, linkCtx = {}) {
+  const { publicAppUrlSync } = require('./platformSettings.service');
+  const appBase = publicAppUrlSync();
+  const id = String(order?.orderNo || order?.id || '').trim();
+  const tenantId = linkCtx.tenantId || linkCtx.tenant?._id || linkCtx.tenant;
+  const vendorId = linkCtx.vendorId || linkCtx.vendor?._id || linkCtx.vendor;
+  if (tenantId && vendorId && id) {
+    const { signVendorOrderLink } = require('../lib/vendorOrderLink');
+    const token = signVendorOrderLink({ tenantId, vendorId, orderNo: id });
+    return `${vendorPortalBaseUrl()}/auth/vendor-link?t=${encodeURIComponent(token)}`;
+  }
+  if (!id) return appBase;
+  return `${appBase}/orders/${encodeURIComponent(id)}`;
+}
+
 /** Caption shown under the product photo on Interakt WhatsApp. */
 function vendorWhatsappCaption(order, sub) {
   return [
@@ -93,6 +122,35 @@ function vendorOrderImage(order, sub) {
     || (order?.items || [])[0];
   const fromItem = String(item?.imageUrl || item?.image || '').trim();
   return /^https?:\/\//i.test(fromItem) ? fromItem : '';
+}
+
+/** Shopify lines often have empty imageUrl — fall back to Product.images via master SKU / catalog. */
+async function resolveVendorOrderImage(tenantId, order, sub) {
+  const stamped = vendorOrderImage(order, sub);
+  if (stamped) return stamped;
+  const { imagesBySku, imageForSku, firstImage } = require('../lib/catalogImages');
+  const item = (order?.items || []).find((row) => row.sku && row.sku === sub?.sku)
+    || (order?.items || [])[0]
+    || {};
+  const keys = [
+    sub?.sku,
+    item.sku,
+    sub?.masterSkuId,
+    item.masterSkuId,
+    sub?.title,
+    sub?.name,
+    item.name,
+  ].filter(Boolean).map(String);
+  if (!keys.length) return '';
+  try {
+    const bySku = await imagesBySku(tenantId, keys);
+    const byCode = imageForSku(bySku, sub?.sku || item.sku);
+    const masterId = String(sub?.masterSkuId || item.masterSkuId || '').trim();
+    const byMaster = masterId ? (bySku.get(`id:${masterId}`) || '') : '';
+    return firstImage([byCode, byMaster]) || '';
+  } catch {
+    return '';
+  }
 }
 
 function dedupeAssign(order, sub) {
@@ -324,8 +382,26 @@ function isOutsideSessionWindow(err) {
   return /24 hours/i.test(String(err?.interaktMessage || err?.message || ''));
 }
 
+function interaktTemplatePayload({
+  countryCode, phoneNumber, templateName, templateLang, bodyValues, headerValues, buttonValues,
+}) {
+  const template = {
+    name: String(templateName || '').trim(),
+    languageCode: String(templateLang || 'en').trim() || 'en',
+    bodyValues: Array.isArray(bodyValues) ? bodyValues.map((v) => String(v ?? '')) : [],
+  };
+  const headersForTpl = Array.isArray(headerValues)
+    ? headerValues.filter((v) => /^https?:\/\//i.test(String(v || '')))
+    : [];
+  if (headersForTpl.length) template.headerValues = headersForTpl.map(String);
+  if (buttonValues && typeof buttonValues === 'object' && Object.keys(buttonValues).length) {
+    template.buttonValues = buttonValues;
+  }
+  return { countryCode, phoneNumber, type: 'Template', template };
+}
+
 async function defaultWhatsapp({
-  token, to, text, imageUrl, templateName, templateLang, bodyValues, headerValues,
+  token, to, text, imageUrl, templateName, templateLang, bodyValues, headerValues, buttonValues,
 }) {
   const { countryCode, phoneNumber } = interaktPhone(to);
   const headers = {
@@ -357,26 +433,19 @@ async function defaultWhatsapp({
   } catch {
     // Track is best-effort; message send still runs.
   }
+  const name = String(templateName || '').trim();
+  // Prefer session Image/Text (product photo + Order ID caption). Template only when outside 24h —
+  // a text-only template must not replace the photo design.
   try {
     return await interaktPost(headers, sessionPayload);
   } catch (err) {
-    const name = String(templateName || '').trim();
-    if (!name || !isOutsideSessionWindow(err)) throw err;
-    const template = {
-      name,
-      languageCode: String(templateLang || 'en').trim() || 'en',
-      bodyValues: Array.isArray(bodyValues) ? bodyValues.map((v) => String(v ?? '')) : [],
-    };
-    const headersForTpl = Array.isArray(headerValues)
-      ? headerValues.filter((v) => /^https?:\/\//i.test(String(v || '')))
-      : [];
-    if (headersForTpl.length) template.headerValues = headersForTpl.map(String);
-    return interaktPost(headers, {
-      countryCode,
-      phoneNumber,
-      type: 'Template',
-      template,
-    });
+    if (!name || !isOutsideSessionWindow(err)) {
+      if (isOutsideSessionWindow(err) && !name) err.reason = 'no_template';
+      throw err;
+    }
+    return interaktPost(headers, interaktTemplatePayload({
+      countryCode, phoneNumber, templateName: name, templateLang, bodyValues, headerValues, buttonValues,
+    }));
   }
 }
 
@@ -445,6 +514,7 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
   try {
     const vendorName = String(sub?.assignedVendor || '').trim();
     if (!vendorName) return { telegram: 'skipped', email: 'skipped', whatsapp: 'skipped', reason: 'no_vendor' };
+    await require('./platformSettings.service').ensureCached();
     const tenant = await loadTenant(tenantId);
     const vendor = await skip(Vendor.findOne({ tenantId, nameNorm: vendorName.toLowerCase() }));
     const events = flagsOf(tenant);
@@ -452,8 +522,10 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
     const chatId = chatIdOf(vendor?.telegramGroup);
     const detail = assignText(order, sub);
     const text = companyText(`Vendor order ${order.orderNo}`, detail);
-    const whatsappText = vendorWhatsappCaption(order, sub);
-    const whatsappImage = vendorOrderImage(order, sub);
+    const linkCtx = vendor?._id ? { tenantId, vendorId: vendor._id } : {};
+    const orderUrl = vendorOrderUrl(order, linkCtx);
+    const whatsappText = vendorWhatsappCaption(order, sub, linkCtx);
+    const whatsappImage = await resolveVendorOrderImage(tenantId, order, sub);
     const dedupeKey = dedupeAssign(order, sub);
     let telegram = 'skipped';
     let reason = '';
@@ -483,25 +555,16 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
         eventKey: 'NOT-002',
         dedupeKey: `${dedupeKey}:vendor-email`,
         to: vendor.email,
-        letter: vendorOrderEmail({
+        letter: await vendorOrderEmail({
           orderLabel: vendorOrderLabel(order, sub),
           orderDate: vendorOrderDate(order),
           imageUrl: whatsappImage,
+          orderUrl,
         }),
         mailer,
       });
       email = mail.email;
       emailReason = mail.reason || '';
-    }
-    if (events['NOT-009']?.email && emailRecipient(tenant)) {
-      await sendEmailOnce(tenantId, {
-        eventKey: 'vendor.assigned.owner',
-        dedupeKey: `${dedupeKey}:owner-email`,
-        to: emailRecipient(tenant),
-        subject: `Vendor assigned ${order.orderNo}`,
-        text: detail,
-        mailer,
-      });
     }
     const phone = String(vendor?.phone || '').replace(/\D/g, '');
     let whatsapp = 'skipped';
@@ -509,14 +572,25 @@ async function notifyVendorAssigned(tenantId, order, sub, deps = {}) {
     if (!events['NOT-002']?.whatsapp) whatsappReason = 'off';
     else if (!phone) whatsappReason = 'no_phone';
     else {
+      const orderDate = vendorOrderDate(order);
+      // 3-var IMAGE templates are approved with a URL variable, so Meta still needs three values.
+      const templateName = String(tenant?.settings?.notifications?.whatsapp?.vendorTemplate || '').trim();
+      const bodyValues = /vendor_order_view|vendor_order_photo/i.test(templateName)
+        ? [vendorOrderLabel(order, sub), orderDate, orderUrl]
+        : [vendorOrderLabel(order, sub), orderDate];
+      const tokenMatch = String(orderUrl || '').match(/[?&]t=([^&]+)/);
+      const buttonValues = /btn|button/i.test(templateName) && tokenMatch
+        ? { 0: [decodeURIComponent(tokenMatch[1])] }
+        : undefined;
       const wa = await notifyEventWhatsapp(tenantId, 'NOT-002', {
         dedupeKey: `${dedupeKey}:vendor-wa`,
         text: whatsappText,
         imageUrl: whatsappImage,
         to: phone,
         direct: true,
-        bodyValues: [vendorOrderLabel(order, sub), vendorOrderDate(order)],
+        bodyValues,
         headerValues: whatsappImage ? [whatsappImage] : [],
+        buttonValues,
         useVendorTemplate: true,
       }, deps);
       whatsapp = wa.whatsapp;
@@ -569,6 +643,7 @@ async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text,
           text: built.text,
           tenantId,
           html: built.html,
+          attachments: built.attachments || [],
         });
         return info?.messageId || `email-${dedupeKey}`;
       },
@@ -581,7 +656,7 @@ async function sendEmailOnce(tenantId, { eventKey, dedupeKey, to, subject, text,
 }
 
 async function notifyEventWhatsapp(tenantId, eventId, {
-  dedupeKey, text, to, direct = false, imageUrl, bodyValues, headerValues, useVendorTemplate = false,
+  dedupeKey, text, to, direct = false, imageUrl, bodyValues, headerValues, buttonValues, useVendorTemplate = false,
 } = {}, deps = {}) {
   const tenant = await loadTenant(tenantId);
   const events = flagsOf(tenant);
@@ -604,11 +679,12 @@ async function notifyEventWhatsapp(tenantId, eventId, {
         templateLang: useVendorTemplate ? creds.vendorTemplateLang : 'en',
         bodyValues,
         headerValues,
+        buttonValues,
       }),
     });
     return { whatsapp: sent.duplicate ? 'already_sent' : 'sent' };
-  } catch {
-    return { whatsapp: 'failed' };
+  } catch (err) {
+    return { whatsapp: 'failed', reason: err?.reason || 'send_failed' };
   }
 }
 
@@ -748,8 +824,10 @@ module.exports = {
   assignText,
   vendorOrderLabel,
   vendorOrderDate,
+  vendorOrderUrl,
   vendorWhatsappCaption,
   vendorOrderImage,
+  resolveVendorOrderImage,
   publicSettings,
   saveNotificationSettings,
   notifyVendorAssigned,

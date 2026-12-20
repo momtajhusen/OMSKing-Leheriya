@@ -117,7 +117,9 @@ async function vendorNamesFor(req, tenantId) {
 function scopeToVendor(dto, names) {
   if (!names) return dto;
   const allowed = new Set(names.map((name) => String(name).toLowerCase()));
-  const subOrders = (dto.subOrders || []).filter((sub) => allowed.has(String(sub.assignedVendor || '').toLowerCase()));
+  const subOrders = (dto.subOrders || [])
+    .filter((sub) => allowed.has(String(sub.assignedVendor || '').toLowerCase()))
+    .map((sub) => ({ ...sub, price: null, cost: sub.cost ?? null }));
   const skus = new Set(subOrders.map((sub) => sub.sku));
   const visible = [...new Set(subOrders.map((sub) => sub.assignedVendor).filter(Boolean))];
   const shopify = String(dto.shopifyVendor || '');
@@ -130,8 +132,8 @@ function scopeToVendor(dto, names) {
     shopifyVendor: shopifyVisible ? dto.shopifyVendor : '',
     subOrders,
     subOrderIndexMap: Object.fromEntries(subOrders.map((sub) => [String(sub.index), sub.id])),
-    items: (dto.items || []).filter((item) => skus.has(item.sku)),
-    total: subOrders.reduce((sum, sub) => sum + (Number(sub.price) || 0), 0),
+    items: (dto.items || []).filter((item) => skus.has(item.sku)).map((item) => ({ ...item, price: null })),
+    total: subOrders.reduce((sum, sub) => sum + (Number(sub.cost) || 0), 0),
   };
 }
 
@@ -217,9 +219,12 @@ function imageKeys(orders) {
 }
 
 async function presentOrders(tenantId, orders) {
-  const [bySku, shipFrom] = await Promise.all([imagesBySku(tenantId, imageKeys(orders)), warehouseResolver(tenantId)]);
-  const painted = (orders || []).map((order) => ({ ...paintOrder(order, bySku), shipWarehouse: shipFrom(order) }));
-  return withScans(tenantId, painted);
+  const [bySku, shipFrom, scanned] = await Promise.all([
+    imagesBySku(tenantId, imageKeys(orders)),
+    warehouseResolver(tenantId),
+    withScans(tenantId, orders),
+  ]);
+  return (scanned || []).map((order) => ({ ...paintOrder(order, bySku), shipWarehouse: shipFrom(order) }));
 }
 
 async function decorateOrders(tenantId, docs) {
@@ -228,15 +233,18 @@ async function decorateOrders(tenantId, docs) {
 
 async function decorateOne(tenantId, doc) {
   const target = typeof doc.toObject === 'function' ? doc.toObject() : doc;
-  const open = await Order.find({
-    tenantId,
-    status: { $in: [...OPEN] },
-  }).select('-sourceOrderData').lean().setOptions({ skipTenantFilter: true });
+  const [open, pools] = await Promise.all([
+    Order.find({
+      tenantId,
+      status: { $in: [...OPEN] },
+    }).select('-sourceOrderData').lean().setOptions({ skipTenantFilter: true }),
+    stockPools(tenantId),
+  ]);
   const id = String(target._id);
   const rows = open.some((row) => String(row._id) === id)
     ? open.map((row) => (String(row._id) === id ? target : row))
     : [target, ...open];
-  const desk = await deskOrders(tenantId, rows);
+  const desk = applyDeskRules(rows.map((row) => toOrderDto(row)), pools);
   const mine = desk.find((row) => row.id === target.orderNo) || desk[0];
   if (!mine) return toOrderDto(target);
   const [painted] = await presentOrders(tenantId, [mine]);
@@ -408,7 +416,7 @@ async function withBarcodes(tenantId, dto) {
   const byCode = new Map(masters.map((m) => [m.code, m]));
   const orderTotal = Number(dto.total) || 0;
   const onlyOne = items.length === 1;
-  dto.items = items.map((item) => {
+  const enrichedItems = items.map((item) => {
     const master = byId.get(String(item.masterSkuId || '')) || byCode.get(String(item.sku || '').trim().toUpperCase());
     const sellingPrice = Number(master?.sellingPrice) || 0;
     const price = Number(item.price) > 0 ? Number(item.price) : sellingPrice;
@@ -430,21 +438,36 @@ async function withBarcodes(tenantId, dto) {
       finalPrice,
     };
   });
-  return dto;
+  return { ...dto, items: enrichedItems };
 }
 
 async function getOrder(req, res) {
   const tenantId = merchantTenant(req);
-  const names = await vendorNamesFor(req, tenantId);
-  const order = await findMaster(tenantId, req.params.orderId);
+  const [names, order] = await Promise.all([
+    vendorNamesFor(req, tenantId),
+    findMaster(tenantId, req.params.orderId),
+  ]);
   if (!order) throw new HttpError(404, 'Order not found');
   const dto = scopeToVendor(await decorateOne(tenantId, order), names);
   if (names && !dto.subOrders.length) throw new HttpError(404, 'Order not found');
-  return successResponse(
-    res,
-    await withHsns(tenantId, await withPackages(tenantId, await withBarcodes(tenantId, await withAssignNotices(tenantId, dto)))),
-    'Order',
-  );
+  const [noticed, barcoded, packaged, hsned] = await Promise.all([
+    withAssignNotices(tenantId, dto),
+    withBarcodes(tenantId, dto),
+    withPackages(tenantId, dto),
+    withHsns(tenantId, dto),
+  ]);
+  const enriched = {
+    ...dto,
+    subOrders: noticed.subOrders,
+    package: packaged.package,
+    items: (dto.items || []).map((item, i) => ({
+      ...item,
+      ...(barcoded.items?.[i] || {}),
+      ...(packaged.items?.[i]?.package ? { package: packaged.items[i].package } : {}),
+      ...(hsned.items?.[i]?.hsn ? { hsn: hsned.items[i].hsn } : {}),
+    })),
+  };
+  return successResponse(res, enriched, 'Order');
 }
 
 /** Per sub-order: 'sent' when a vendor assignment message went out, 'failed' when every send failed. */
@@ -1025,7 +1048,7 @@ async function assignSubOrder(req, res) {
   sub.vendorEmail = contact.vendorEmail;
   sub.vendorLocation = contact.vendorLocation;
   sub.assignedDate = vendorName ? (req.body.assignedDate || new Date().toISOString().slice(0, 10)) : '';
-  sub.vendorStatus = vendorName ? 'Pending Acceptance' : '';
+  sub.vendorStatus = vendorName ? 'Accepted' : '';
   sub.rejectReason = '';
   sub.trackingNumber = '';
   sub.courier = '';
@@ -1037,6 +1060,14 @@ async function assignSubOrder(req, res) {
   order.shopifyVendor = order.shopifyVendor || vendorName;
   if (order.fulfilmentSource !== 'Mixed') order.fulfilmentSource = 'Virtual';
   await order.save();
+  if (vendorName && sub.cost == null) {
+    try {
+      const lineCostService = require('../services/lineCost.service');
+      await lineCostService.readLineCost(tenantId, order, sub, lineMasterId(order, sub));
+    } catch {
+      // Cost lookup is best-effort; supplier can still enter cost at dispatch.
+    }
+  }
   let notify = null;
   if (vendorName) {
     try {
@@ -1081,11 +1112,12 @@ async function saveLineCost(req, res) {
 }
 
 const VENDOR_FLOW = {
-  accept: { from: ['Pending Acceptance'], to: 'Accepted' },
-  reject: { from: ['Pending Acceptance', 'Accepted'], to: 'Rejected' },
-  ready: { from: ['Accepted'], to: 'Ready to Dispatch' },
-  dispatch: { from: ['Accepted', 'Ready to Dispatch', 'Dispatched'], to: 'Dispatched' },
+  accept: { from: ['Pending Acceptance', 'Accepted'], to: 'Accepted' },
+  reject: { from: ['Pending Acceptance', 'Accepted', 'Ready to Dispatch'], to: 'Rejected' },
+  ready: { from: ['Pending Acceptance', 'Accepted'], to: 'Ready to Dispatch' },
+  dispatch: { from: ['Pending Acceptance', 'Accepted', 'Ready to Dispatch', 'Dispatched'], to: 'Dispatched' },
   deliver: { from: ['Dispatched'], to: 'Delivered' },
+  return: { from: ['Pending Acceptance', 'Accepted', 'Ready to Dispatch', 'Dispatched', 'Delivered'], to: null },
   save: { from: null, to: null },
 };
 
@@ -1109,14 +1141,27 @@ async function vendorUpdate(req, res) {
     throw new HttpError(409, `Cannot ${action} a line that is ${current}`);
   }
 
-  ['trackingNumber', 'courier', 'dispatchDate', 'deliveredDate'].forEach((key) => {
-    if (req.body[key] != null) sub[key] = String(req.body[key]).trim();
-  });
+  if (action !== 'return') {
+    ['trackingNumber', 'courier', 'dispatchDate', 'deliveredDate'].forEach((key) => {
+      if (req.body[key] != null) sub[key] = String(req.body[key]).trim();
+    });
+  }
+  if (req.body.cost !== undefined) {
+    if (req.body.cost === '' || req.body.cost === null) {
+      sub.cost = null;
+    } else {
+      const cost = Math.round(Number(req.body.cost) * 100) / 100;
+      if (!Number.isFinite(cost) || cost < 0) throw new HttpError(400, 'Cost must be a valid number');
+      sub.cost = cost;
+    }
+  }
   if (req.body.price != null && !names) sub.price = Number(req.body.price);
 
+  let rejected = null;
   if (action === 'reject') {
     const reason = String(req.body.reason || '').trim().slice(0, 300);
     if (!reason) throw new HttpError(400, 'Reject needs a reason');
+    rejected = { vendor: sub.assignedVendor, assignedDate: sub.assignedDate || '', reason };
     sub.rejectReason = reason;
     const { releaseVendorSlice } = require('../services/ship.service');
     const { clearVendorAssignNotice } = require('../services/notify.service');
@@ -1142,6 +1187,19 @@ async function vendorUpdate(req, res) {
     sub.status = 'Delivered';
     sub.deliveryStatus = deliveryStatusFor('Delivered');
   }
+  if (action === 'return') {
+    const awb = String(req.body.trackingNumber || req.body.returnTracking || '').trim();
+    if (!awb) throw new HttpError(400, 'Return tracking number is required');
+    const dispatchDate = String(req.body.dispatchDate || req.body.returnDispatchDate || today()).trim();
+    const bookedAt = new Date(dispatchDate);
+    order.reversePickup = {
+      returnId: order.reversePickup?.returnId || `RET-${sub.id}`,
+      awb,
+      courier: String(req.body.courier || sub.courier || '').trim(),
+      reason: String(req.body.reason || 'Defective piece').trim().slice(0, 300),
+      bookedAt: Number.isNaN(bookedAt.getTime()) ? new Date() : bookedAt,
+    };
+  }
   if (step.to && action !== 'reject') sub.vendorStatus = step.to;
   if (action === 'reject') sub.vendorStatus = '';
 
@@ -1152,6 +1210,17 @@ async function vendorUpdate(req, res) {
   }
   await order.save();
   const { notifyEventEmail } = require('../services/notify.service');
+  if (rejected) {
+    try {
+      await notifyEventEmail(tenantId, 'NOT-009', {
+        dedupeKey: `vendor-reject:${sub.id}:${rejected.vendor}:${rejected.assignedDate}`,
+        subject: `Order ${sub.id} rejected by vendor`,
+        text: `Order ID: ${sub.id}\nVendor: ${rejected.vendor}\nReason: ${rejected.reason}\nThis order is rejected by the vendor. Assign it to another vendor.`,
+      }, req.notifyDeps);
+    } catch {
+      // Reject is already saved — alert failure must not undo it.
+    }
+  }
   if (action === 'dispatch') {
     await notifyEventEmail(tenantId, 'NOT-003', {
       dedupeKey: `dispatch:${order.orderNo}:${sub.id}`,

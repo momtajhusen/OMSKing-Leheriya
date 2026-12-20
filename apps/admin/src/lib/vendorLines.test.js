@@ -21,6 +21,19 @@ test('vendor A sheet hides vendor B lines', () => {
   assert.deepEqual(vendorLines(orders, []), []);
 });
 
+test('assigned lines are Accepted by default, old Pending Acceptance lines too, and can dispatch', () => {
+  const orders = [{
+    id: 'ORD-A',
+    subOrders: [
+      { id: 'A-1', assignedVendor: 'Vendor A', vendorStatus: '' },
+      { id: 'A-2', assignedVendor: 'Vendor A', vendorStatus: 'Pending Acceptance' },
+    ],
+  }];
+  const rows = vendorLines(orders, ['Vendor A']);
+  assert.deepEqual(rows.map((row) => row.status), ['Accepted', 'Accepted']);
+  assert.equal(vendorSaveAction({ ...rows[0], trackingNumber: 'AWB-1', courier: 'DTDC' }).action, 'dispatch');
+});
+
 test('vendor orders sheet has tracking, courier, dispatch date and delivery date', () => {
   const source = readFileSync(new URL('../pages/vendor/VendorOrdersPage.jsx', import.meta.url), 'utf8');
   assert.match(source, /Tracking ID/);
@@ -76,10 +89,20 @@ test('vendor returns and products stay on that vendor', () => {
   assert.equal(JSON.stringify(returns).includes('SKU-B'), false);
   assert.equal(JSON.stringify(returns).includes('9811100002'), false);
   assert.equal(JSON.stringify(returns).includes('B-2'), false);
+  assert.equal(vendorReturnLines(orders, ['Vendor B']).some((r) => r.id === 'B-2'), false, 'cancelled orders without vendor return are excluded');
   assert.deepEqual(vendorReturnLines(orders, []), []);
 
   const catalog = vendorCatalog(orders, ['Vendor A']);
   assert.deepEqual(catalog.map((row) => row.sku), ['SKU-A']);
   assert.equal(JSON.stringify(catalog).includes('SKU-B'), false);
   assert.deepEqual(vendorCatalog(orders, []), []);
+});
+
+test('vendorLines exposes orderDate from order.orderDate or order.createdAt', () => {
+  const lines = vendorLines([{
+    id: 'ORD-DT',
+    createdAt: '2026-12-10T08:00:00.000Z',
+    subOrders: [{ id: 'DT-1', assignedVendor: 'Vendor A', assignedDate: '2026-12-18', sku: 'S1' }],
+  }], ['Vendor A']);
+  assert.equal(String(lines[0].orderDate).slice(0, 10), '2026-12-10');
 });

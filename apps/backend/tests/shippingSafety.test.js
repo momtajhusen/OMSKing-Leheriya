@@ -272,6 +272,24 @@ test('Ready to hand over + Schedule Pickup still allows Cancel Label until couri
   assert.equal((manifest.rows || []).some((row) => row.orderNo === 'S-HANDOVER-CXL'), false);
 });
 
+test('Mark Dispatched (pickedUpAt) before a courier scan still allows Cancel Label', async () => {
+  // Ready for pickup / Mark Dispatched stamps pickedUpAt; Cancel stays until the courier actually scans.
+  const tenant = await seller();
+  await shopifyOrder(tenant._id, 'S-MARK-DISP-CXL');
+  const delhivery = delhiveryMock();
+  const shopify = shopifyMock();
+  await bookShopify(tenant._id, 'S-MARK-DISP-CXL', deps(delhivery, shopify));
+  await Order.updateOne(
+    { tenantId: tenant._id, orderNo: 'S-MARK-DISP-CXL' },
+    { $set: { status: 'Dispatched', pickedUpAt: new Date() } },
+  ).setOptions({ skipTenantFilter: true });
+  await cancelShopifyLabel(tenant._id, 'S-MARK-DISP-CXL', { deps: deps(delhivery, shopify) });
+  const order = await fresh(tenant._id, 'S-MARK-DISP-CXL');
+  assert.equal(order.awb, '');
+  assert.equal(order.status, 'New');
+  assert.equal(order.pickedUpAt, null);
+});
+
 test('a label cannot be cancelled once the courier picked the parcel up', async () => {
   const tenant = await seller();
   await shopifyOrder(tenant._id, 'S-4');

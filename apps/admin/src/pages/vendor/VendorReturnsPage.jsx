@@ -4,12 +4,11 @@ import useVendorStore from '../../stores/vendorStore';
 import { vendorReturnLines } from '../../lib/vendorLines';
 import { formatDate, formatINR } from '../../utils/format';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/Table';
-import Badge from '../../components/ui/Badge';
 import EmptyState from '../../components/ui/EmptyState';
 import PageLoader from '../../components/ui/PageLoader';
 import { VendorPage, VendorStat, VendorSheet } from '../../components/vendor/VendorChrome';
 import ProductThumb from '../../components/ui/ProductThumb';
-import { RotateCcw, Ban, Undo2 } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 export default function VendorReturnsPage() {
   const orders = useOrderStore((s) => s.orders);
@@ -27,30 +26,24 @@ export default function VendorReturnsPage() {
   const items = useMemo(() => vendorReturnLines(orders, vendorNames)
     .map((row) => ({
       ...row,
-      kind: row.reversePickup ? 'Customer return' : 'Cancelled',
+      tracking: row.reversePickup?.awb || '',
       reason: row.reversePickup?.reason || '',
-      eventDate: row.reversePickup?.bookedAt || row.reversePickup?.createdAt || row.assignedDate,
+      dispatchDate: row.reversePickup?.bookedAt || row.reversePickup?.createdAt || '',
     })), [orders, vendorNames]);
 
-  const returnsCount = items.filter((r) => r.kind === 'Customer return').length;
-
   return (
-    <VendorPage title="Returns" subtitle="Your lines that the customer returned or that were cancelled. Returned parcels go back to the merchant warehouse.">
+    <VendorPage title="Vendor Returns" subtitle="Defective or returned pieces created from My Orders.">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <VendorStat label="Total" value={items.length} icon={RotateCcw} tone="blue" />
-        <VendorStat label="Customer returns" value={returnsCount} icon={Undo2} tone="amber" />
-        <VendorStat label="Cancelled" value={items.length - returnsCount} icon={Ban} tone="rose" />
+        <VendorStat label="Total returns" value={items.length} icon={RotateCcw} tone="blue" />
       </div>
 
       {!loaded ? (
         <PageLoader label="Loading returns..." />
-      ) : (
-        <>
-      {items.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={<RotateCcw className="h-6 w-6 text-muted-foreground" />}
-          title="No returns"
-          description="None of your assigned lines were returned or cancelled."
+          title="No vendor returns"
+          description="Select an order on My Orders and click Return to create one."
         />
       ) : (
         <VendorSheet>
@@ -58,13 +51,13 @@ export default function VendorReturnsPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className="h-9 px-2">Order ID</TableHead>
-                <TableHead className="h-9 px-2">Product</TableHead>
+                <TableHead className="h-9 px-2">Photo</TableHead>
                 <TableHead className="h-9 px-2">SKU</TableHead>
                 <TableHead className="h-9 px-2">Qty</TableHead>
-                <TableHead className="h-9 px-2">Price</TableHead>
-                <TableHead className="h-9 px-2">Type</TableHead>
+                <TableHead className="h-9 px-2">Cost</TableHead>
+                <TableHead className="h-9 px-2">Tracking ID</TableHead>
                 <TableHead className="h-9 px-2">Reason</TableHead>
-                <TableHead className="h-9 px-2">Date</TableHead>
+                <TableHead className="h-9 px-2">Date of Dispatch</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -72,23 +65,19 @@ export default function VendorReturnsPage() {
                 <TableRow key={item.id}>
                   <TableCell className="p-2 font-medium whitespace-nowrap">{item.orderId}</TableCell>
                   <TableCell className="p-2 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <ProductThumb name={item.product || item.sku} sku={item.sku} src={item.imageUrl} />
-                      {item.product}
-                    </div>
+                    <ProductThumb name={item.product || item.sku} sku={item.sku} src={item.imageUrl} />
                   </TableCell>
                   <TableCell className="p-2 font-mono text-xs whitespace-nowrap">{item.sku}</TableCell>
                   <TableCell className="p-2">{item.qty}</TableCell>
-                  <TableCell className="p-2 whitespace-nowrap">{formatINR(item.assignPrice)}</TableCell>
-                  <TableCell className="p-2"><Badge variant={item.kind === 'Cancelled' ? 'destructive' : 'secondary'}>{item.kind}</Badge></TableCell>
+                  <TableCell className="p-2 whitespace-nowrap">{item.assignPrice ? formatINR(item.assignPrice) : '—'}</TableCell>
+                  <TableCell className="p-2 font-mono text-xs whitespace-nowrap">{item.tracking || '—'}</TableCell>
                   <TableCell className="p-2">{item.reason || '—'}</TableCell>
-                  <TableCell className="p-2 whitespace-nowrap">{item.eventDate ? formatDate(item.eventDate) : '—'}</TableCell>
+                  <TableCell className="p-2 whitespace-nowrap">{item.dispatchDate ? formatDate(item.dispatchDate) : '—'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </VendorSheet>
-      )}        </>
       )}
     </VendorPage>
   );
