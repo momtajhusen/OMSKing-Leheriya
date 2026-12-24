@@ -472,11 +472,61 @@ async function track(creds, awb, opts = {}) {
   return { status: events.at(-1)?.status || '', events };
 }
 
+/** Register a manifest pickup with Blue Dart (POST /pickup/v1/RegisterPickup). */
+async function requestPickup(creds, opts = {}) {
+  assertCreds(creds);
+  const pickup = opts.pickup || {};
+  const pickupPin = String(pickup.pincode || '').trim();
+  if (pickupPin && !/^\d{6}$/.test(pickupPin)) {
+    throw refuse('The pickup warehouse needs a 6-digit pincode before Blue Dart can register pickup.');
+  }
+  const call = await session(creds, opts);
+  const count = Math.max(1, Number(opts.count) || 1);
+  const pickupAt = opts.pickupAt ? new Date(opts.pickupAt) : new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const hhmm = String(opts.pickupTime || '16:00').replace(/[^0-9]/g, '').slice(0, 4) || '1600';
+  const json = await call('register pickup', 'POST', '/pickup/v1/RegisterPickup', {
+    request: {
+      AreaCode: String(creds.originArea || '').trim(),
+      ContactPersonName: String(pickup.name || 'Warehouse').slice(0, 30),
+      CustomerAddress1: String(pickup.line1 || pickup.address || 'Warehouse').slice(0, 30),
+      CustomerAddress2: String(pickup.city || '').slice(0, 30),
+      CustomerAddress3: String(pickup.state || '').slice(0, 30),
+      CustomerCode: String(creds.customerCode || '').trim(),
+      CustomerName: String(pickup.name || 'Shipper').slice(0, 30),
+      CustomerPincode: pickupPin || '110001',
+      CustomerTelephoneNumber: String(pickup.phone || '').replace(/\D/g, '').slice(-10),
+      DoxPack: 'N',
+      EmailID: String(pickup.email || '').trim(),
+      MobileTelNo: String(pickup.phone || '').replace(/\D/g, '').slice(-10),
+      NumberofPieces: count,
+      OfficeCloseTime: '1900',
+      ProductCode: productCode(creds),
+      ReferenceNo: String(opts.referenceNo || '').slice(0, 20),
+      Remarks: String(opts.remarks || 'Manifest pickup').slice(0, 50),
+      ShipmentPickupDate: `/Date(${pickupAt.getTime()})/`,
+      ShipmentPickupTime: hhmm,
+      SubProducts: ['E-Tailing'],
+      VolumeWeight: Math.max(0.5, Number(opts.weightKg) || count * 0.5),
+      WeightofShipment: Math.max(0.5, Number(opts.weightKg) || count * 0.5),
+      isToPayShipper: false,
+    },
+    profile: profile(creds),
+  });
+  const result = json.RegisterPickupResult || json.RegisterPickupResponse || json;
+  const isError = result.IsError === true || result.IsError === 'true';
+  const pickupId = String(result.TokenNumber || result.tokenNumber || result.PickupId || '').trim();
+  if (isError || !pickupId) {
+    throw refuse(explainBlueDart(rawDetail(JSON.stringify(result)), { what: 'pickup' }) || 'Blue Dart did not return a pickup token.');
+  }
+  return { count, pickupId, pickupTime: `${hhmm.slice(0, 2)}:${hhmm.slice(2, 4)}` };
+}
+
 module.exports = {
   book,
   bookReturn,
   cancel,
   track,
+  requestPickup,
   host,
   modeOf,
   mapScanStatus,

@@ -210,3 +210,8 @@ export function splitLabelOrders(rows, selectedIds) {
     amazon: picked.filter((row) => row.channel === 'Amazon').map((row) => row.id),
   };
 }
+
+/** Couriers that support API pickup scheduling from Pickup & Manifest. */
+export function supportsApiPickup(courier) {
+  return /delhivery|blue\s*dart|maruti|amazon\s*shipping/i.test(String(courier || ''));
+}

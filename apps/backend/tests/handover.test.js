@@ -137,6 +137,64 @@ test('Generate Pickup stores Delhivery pickup id on the manifest and every parce
   assert.ok(rows.every((row) => row.manifestPickupId === 'DLV-PKP-77'));
 });
 
+test('Generate Pickup works for Blue Dart, Shree Maruti and Amazon Shipping manifests', async () => {
+  const { tenantId } = await company('multi-courier-pickup');
+  await order(tenantId, 'SHP-BD1', { courier: 'Blue Dart', awb: 'BD-101' });
+  await order(tenantId, 'SHP-MR1', { courier: 'Shree Maruti', awb: 'MR-201' });
+  await order(tenantId, 'SHP-AZ1', { courier: 'Amazon Shipping', awb: 'AZ-301' });
+  const { handOver } = require('../src/services/handover.service');
+  const { manifests } = await handOver(tenantId, null, ['SHP-BD1', 'SHP-MR1', 'SHP-AZ1']);
+
+  const bdManifest = manifests.find((m) => /blue\s*dart/i.test(m.courier));
+  const mrManifest = manifests.find((m) => /maruti/i.test(m.courier));
+  const azManifest = manifests.find((m) => /amazon\s*shipping/i.test(m.courier));
+
+  const bdBooked = await generatePickup(tenantId, bdManifest.manifestNo, {
+    bluedartCreds: {
+      accountMode: 'live', clientId: 'bd-id', clientSecret: 'bd-sec',
+      loginId: 'LD01', licenceKey: 'LIC1', customerCode: 'CC01', originArea: 'DEL',
+    },
+    bluedartRequest: async (_method, url) => {
+      if (/\/token\//.test(url)) return { status: 200, text: JSON.stringify({ JWTToken: 'jwt-bd' }) };
+      assert.match(url, /\/pickup\/v1\/RegisterPickup$/);
+      return { status: 200, text: JSON.stringify({ RegisterPickupResult: { TokenNumber: 'BD-TKN-99', IsError: false } }) };
+    },
+  });
+  assert.equal(bdBooked.pickupId, 'BD-TKN-99');
+  const bdOrder = await Order.findOne({ tenantId, orderNo: 'SHP-BD1' }).setOptions({ skipTenantFilter: true });
+  assert.equal(bdOrder.manifestPickupId, 'BD-TKN-99');
+
+  const mrBooked = await generatePickup(tenantId, mrManifest.manifestNo, {
+    marutiCreds: { apiMode: 'live', email: 'm@example.com', password: 'secret', accountTenantId: 'mr-tid', apiKey: 'mr-key', userId: 'mr-uid' },
+    marutiRequest: async (_method, url, opts = {}) => {
+      if (/\/auth\/login$/.test(url)) return { status: 200, text: JSON.stringify({ data: { accessToken: 'mr-tok' } }) };
+      assert.match(url, /\/gateway\/booking-service\/manifests$/);
+      assert.deepEqual(opts.body.awbNumbers, ['MR-201']);
+      return { status: 200, text: JSON.stringify({ data: { manifestId: 'MR-MAN-55' } }) };
+    },
+  });
+  assert.equal(mrBooked.pickupId, 'MR-MAN-55');
+  const mrOrder = await Order.findOne({ tenantId, orderNo: 'SHP-MR1' }).setOptions({ skipTenantFilter: true });
+  assert.equal(mrOrder.manifestPickupId, 'MR-MAN-55');
+
+  const azBooked = await generatePickup(tenantId, azManifest.manifestNo, {
+    amazonShippingCreds: {
+      apiMode: 'live', clientId: 'cid', clientSecret: 'csec', refreshToken: 'rtok',
+      businessId: 'AmazonShipping_IN', carrierId: 'AMZN_IN',
+    },
+    amazonShippingRequest: async (_method, url) => {
+      if (/api\.amazon\.com\/auth\/o2\/token/.test(url)) {
+        return { status: 200, text: JSON.stringify({ access_token: 'az-tok', expires_in: 3600 }) };
+      }
+      assert.match(url, /\/collectionForms$/);
+      return { status: 200, text: JSON.stringify({ payload: { collectionFormId: 'AZ-CF-88' } }) };
+    },
+  });
+  assert.equal(azBooked.pickupId, 'AZ-CF-88');
+  const azOrder = await Order.findOne({ tenantId, orderNo: 'SHP-AZ1' }).setOptions({ skipTenantFilter: true });
+  assert.equal(azOrder.manifestPickupId, 'AZ-CF-88');
+});
+
 test('dashboard sales count by the marketplace order date, not the import date', () => {
   const imported = new Date('2026-11-04T10:00:00Z');
   const rows = [

@@ -61,6 +61,9 @@ async function drainStaleBullJobs() {
   }
 }
 
+// Locks must outlive slow jobs on a throttled CPU, otherwise BullMQ retries them in a loop.
+const WORKER_OPTIONS = { concurrency: 2, lockDuration: 60000, stalledInterval: 30000 };
+
 /**
  * Redis is the Phase 1 queue. The Mongo integration_jobs row stays the status record.
  * handler receives the integration job id.
@@ -78,7 +81,7 @@ async function startBullTransport(url, handler) {
     async (bullJob) => {
       await handler(bullJob.data.integrationJobId);
     },
-    { connection: workerConn, concurrency: 2, autorun: false },
+    { connection: workerConn, ...WORKER_OPTIONS, autorun: false },
   );
   worker.on('error', (err) => console.error('[JOBS]', err.message));
   queue.on('error', (err) => console.error('[JOBS]', err.message));
@@ -137,6 +140,7 @@ async function stopBullTransport() {
 
 module.exports = {
   QUEUE_NAME,
+  WORKER_OPTIONS,
   bullEnabled,
   bullPriority,
   redisReachable,

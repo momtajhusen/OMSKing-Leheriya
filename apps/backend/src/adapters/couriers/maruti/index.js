@@ -391,10 +391,32 @@ async function checkServiceability(creds, { fromPincode, toPincode, paymentMode 
   return json;
 }
 
+/** Create a pickup manifest with Shree Maruti for the given AWBs. */
+async function requestPickup(creds, opts = {}) {
+  assertCreds(creds);
+  const awbs = (opts.awbs || []).map((a) => String(a || '').trim()).filter(Boolean);
+  if (!awbs.length) throw refuse('Shree Maruti pickup needs at least one AWB.');
+  const call = await session(creds, opts);
+  const { json } = await call('create manifest', 'POST', '/gateway/booking-service/manifests', {
+    awbNumbers: awbs,
+  });
+  const data = json.data || json.result || json;
+  const pickupId = String(
+    data.manifestId || data.manifestNo || data.pickupId || data.id || json.manifestId || '',
+  ).trim();
+  if (!pickupId) throw refuse('Shree Maruti did not return a manifest or pickup id.');
+  return {
+    count: awbs.length,
+    pickupId,
+    pickupTime: String(opts.pickupTime || '16:00').slice(0, 5),
+  };
+}
+
 module.exports = {
   book,
   cancel,
   track,
+  requestPickup,
   checkServiceability,
   host,
   modeOf,

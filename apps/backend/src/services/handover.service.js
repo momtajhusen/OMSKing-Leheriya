@@ -118,7 +118,8 @@ async function getManifest(tenantId, manifestNo) {
 }
 
 /**
- * Request courier pickup for a Ready-to-hand-over manifest (Delhivery API).
+ * Request courier pickup for a Ready-to-hand-over manifest via the courier's API
+ * (Delhivery, Blue Dart, Shree Maruti, Amazon Shipping).
  * Does not mark parcels In Transit — that stays Mark dispatched / courier scan.
  */
 async function generatePickup(tenantId, manifestNo, deps = {}) {
@@ -126,19 +127,62 @@ async function generatePickup(tenantId, manifestNo, deps = {}) {
   const doc = await skip(HandoverManifest.findOne({ tenantId, manifestNo: key }));
   if (!doc) throw new HttpError(404, 'Manifest not found');
   if (doc.pickupId) return view(doc.toObject());
-  const count = (doc.rows || []).length;
+  const rows = doc.rows || [];
+  const count = rows.length;
   if (!count) throw new HttpError(400, 'This manifest has no parcels.');
-  if (!/delhivery/i.test(String(doc.courier || ''))) {
-    throw new HttpError(400, `Generate pickup by API is only for Delhivery. ${doc.courier} stays on the courier portal.`);
-  }
+  const courier = String(doc.courier || '').trim();
+  const awbs = rows.map((r) => String(r.awb || '').trim()).filter(Boolean);
+  const weightKg = rows.reduce((sum, r) => sum + (Number(r.weightKg) || 0), 0);
   const { activeCourierCreds } = require('./courierAccount.service');
-  const creds = deps.delhiveryCreds || await activeCourierCreds(tenantId, 'delhivery');
-  const delhivery = require('../adapters/couriers/delhivery');
-  const booked = await delhivery.requestPickup(creds, {
-    count,
-    pickupTime: '16:00:00',
-    request: deps.delhiveryRequest,
-  });
+  const { warehouseResolver } = require('./channelWarehouse.service');
+  const pickupWh = async () => {
+    const resolve = await warehouseResolver(tenantId);
+    return resolve({ warehouseCode: doc.warehouseCode }) || {};
+  };
+
+  let booked;
+  if (/delhivery/i.test(courier)) {
+    const creds = deps.delhiveryCreds || await activeCourierCreds(tenantId, 'delhivery');
+    const delhivery = require('../adapters/couriers/delhivery');
+    booked = await delhivery.requestPickup(creds, {
+      count,
+      pickupTime: '16:00:00',
+      request: deps.delhiveryRequest,
+    });
+  } else if (/blue\s*dart/i.test(courier)) {
+    const creds = deps.bluedartCreds || await activeCourierCreds(tenantId, 'bluedart');
+    const bluedart = require('../adapters/couriers/bluedart');
+    booked = await bluedart.requestPickup(creds, {
+      count,
+      weightKg,
+      referenceNo: doc.manifestNo,
+      pickup: deps.pickup || await pickupWh(),
+      pickupTime: '16:00',
+      request: deps.bluedartRequest,
+    });
+  } else if (/maruti/i.test(courier)) {
+    const creds = deps.marutiCreds || await activeCourierCreds(tenantId, 'maruti');
+    const maruti = require('../adapters/couriers/maruti');
+    booked = await maruti.requestPickup(creds, {
+      awbs,
+      count,
+      pickupTime: '16:00',
+      request: deps.marutiRequest,
+    });
+  } else if (/amazon\s*shipping/i.test(courier)) {
+    const creds = deps.amazonShippingCreds || await activeCourierCreds(tenantId, 'amazon-shipping');
+    const amazonShipping = require('../adapters/couriers/amazonShipping');
+    booked = await amazonShipping.requestPickup(creds, {
+      awbs,
+      count,
+      pickup: deps.pickup || await pickupWh(),
+      pickupTime: '16:00',
+      request: deps.amazonShippingRequest,
+    });
+  } else {
+    throw new HttpError(400, `Generate pickup by API is not available for ${courier || 'this courier'}. Schedule it on the courier portal.`);
+  }
+
   const pickupId = String(booked.pickupId || '').trim() || `PKP-${doc.day.replace(/-/g, '')}-${count}`;
   const pickupTime = String(booked.pickupTime || '16:00').trim();
   const pickupAt = new Date();

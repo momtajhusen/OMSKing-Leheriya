@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import useOrderStore from '../../stores/orderStore';
 import { formatDate, formatDateTime, statusBadgeVariant } from '../../utils/format';
 import { isChannelManaged, isMyntraChannel, packetIdOf, openMyntraDocument, openMyntraLabelAndInvoice, openAmazonLabel, openBlankTab, setTabStatus } from '../../lib/channelOrders';
-import { canHandOver, manifestPrintHtml, pickupSlotText, shipmentMatchesCourier, shipmentStatus, splitLabelOrders, trackingOf } from '../../lib/shippingStatus';
+import { canHandOver, manifestPrintHtml, pickupSlotText, shipmentMatchesCourier, shipmentStatus, splitLabelOrders, supportsApiPickup, trackingOf } from '../../lib/shippingStatus';
 import { downloadCsv } from '../../lib/orderMetrics';
 import { openPrintHtml } from '../../lib/orderPrint';
 import { paymentModeOf, prepaidLabelledCod } from '../../lib/labelPayment';
@@ -511,7 +511,7 @@ export default function ShippingPage() {
           </CardTitle>
           <CardDescription>
             {activeTab === 'pickup'
-              ? 'Label alone does not message the courier. Schedule Pickup here (Shipway-style) so Delhivery gets the FM request, then Download Manifest.'
+              ? 'Label alone does not message the courier. Schedule Pickup here (Shipway-style) so the courier gets the pickup request, then Download Manifest.'
               : courierFilter === 'all'
                 ? 'Marketplace scans come from the channel. Own-courier scans update when you sync.'
                 : `Showing ${bookingCouriers.find((c) => c.code === courierFilter)?.name || courierFilter} only.`}
@@ -576,7 +576,7 @@ export default function ShippingPage() {
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap gap-2">
-                              {!scheduled && /delhivery/i.test(manifest.courier || '') && can(PERMISSIONS.SHIPPING_GENERATE) && (
+                              {!scheduled && supportsApiPickup(manifest.courier) && can(PERMISSIONS.SHIPPING_GENERATE) && (
                                 <Button
                                   size="sm"
                                   disabled={busy === manifest.manifestNo}
@@ -586,7 +586,7 @@ export default function ShippingPage() {
                                   Schedule Pickup
                                 </Button>
                               )}
-                              {!scheduled && !/delhivery/i.test(manifest.courier || '') && (
+                              {!scheduled && !supportsApiPickup(manifest.courier) && (
                                 <span className="text-xs text-muted-foreground">Schedule on {manifest.courier} portal</span>
                               )}
                               <Button
@@ -756,7 +756,7 @@ export default function ShippingPage() {
                               ) : (
                                 <Button variant="ghost" size="sm" disabled={busy === row.id} onClick={() => generateLabel(row.id)}>Reprint</Button>
                               )}
-                              {/delhivery/i.test(row.courier || '') && !row.manifestPickupId && (
+                              {supportsApiPickup(row.courier) && !row.manifestPickupId && (
                                 <Button variant="outline" size="sm" disabled={busy === row.id} onClick={() => generateManifestPickup(row)}>
                                   Schedule Pickup
                                 </Button>

@@ -190,4 +190,25 @@ async function track(creds, { trackingId, carrierId }, opts = {}) {
   return { status: summary, events };
 }
 
-module.exports = { book, cancel, track, host };
+/** Generate a collection form (handover/pickup manifest) via Amazon Shipping v2. */
+async function requestPickup(creds, opts = {}) {
+  assertCreds(creds);
+  const call = await session(creds, opts);
+  const count = Math.max(1, Number(opts.count) || (opts.awbs || []).length || 1);
+  const payload = await call('collection form', 'POST', '/collectionForms', {
+    carrierId: String(opts.carrierId || creds.carrierId || 'AMZN_IN').trim(),
+    shipFromAddress: address(opts.pickup || {}),
+  });
+  const body = payload.payload || payload;
+  const pickupId = String(body.collectionFormId || body.pickupId || body.id || '').trim();
+  if (!pickupId) {
+    throw refuse('Amazon Shipping did not return a collection form / pickup id.');
+  }
+  return {
+    count,
+    pickupId,
+    pickupTime: String(opts.pickupTime || '16:00').slice(0, 5),
+  };
+}
+
+module.exports = { book, cancel, track, requestPickup, host };

@@ -94,3 +94,8 @@ test('Label generated offers Ready to hand over; Ready offers Schedule Pickup; P
   assert.match(page, /sendToReady\(row\)/);
   assert.match(page, /generateManifestPickup\(row\)/);
 });
+
+test('Schedule Pickup uses supportsApiPickup for Delhivery, Blue Dart, Shree Maruti and Amazon Shipping', () => {
+  assert.match(page, /supportsApiPickup\(manifest\.courier\)/);
+  assert.match(page, /supportsApiPickup\(row\.courier\)/);
+});
