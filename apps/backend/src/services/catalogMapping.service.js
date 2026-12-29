@@ -113,12 +113,23 @@ function mapMapping(row) {
   };
 }
 
+function productTitleOf(value) {
+  return String(value || '').split(' / ')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function titlesAgree(left, right) {
+  const a = productTitleOf(left);
+  const b = productTitleOf(right);
+  if (!a || !b) return true;
+  return a === b || a.startsWith(b) || b.startsWith(a);
+}
+
 function itemMatchesMapping(item, { match, title, variantKey, stableSku }) {
   const sku = String(item?.sku || '');
-  if (match && match.test(sku)) return true;
-  if (stableSku && normalizeSkuCode(sku) === normalizeSkuCode(stableSku)) return true;
-  if (variantKey && String(item?.channelVariantId || '').trim() === variantKey) return true;
   const itemTitle = String(item?.name || item?.title || '').trim();
+  if (match && match.test(sku) && titlesAgree(itemTitle, title)) return true;
+  if (stableSku && normalizeSkuCode(sku) === normalizeSkuCode(stableSku) && titlesAgree(itemTitle, title)) return true;
+  if (variantKey && String(item?.channelVariantId || '').trim() === variantKey) return true;
   if (title && itemTitle && itemTitle === title && isEphemeralChannelSku(sku)) return true;
   return false;
 }
@@ -199,27 +210,62 @@ async function rememberBarcode(master, barcode) {
   return master;
 }
 
-async function findAutoMaster(tenantId, { channelSkuCode, barcode }) {
+async function masterFitsListing(tenantId, master, listing = {}) {
+  if (!master) return false;
+  const channel = listing.channel ? normalizeChannel(listing.channel) : '';
+  if (!channel) return true;
+  const siblings = await SkuMapping.find({
+    tenantId,
+    masterSkuId: master._id,
+    channel,
+    isActive: { $ne: false },
+  }).select('channelProductId channelTitle').setOptions({ skipTenantFilter: true }).lean();
+  if (!siblings.length) return true;
+  const productId = String(listing.channelProductId || '').trim();
+  const title = listing.channelTitle || listing.title || '';
+  return siblings.some((row) => {
+    const otherId = String(row.channelProductId || '').trim();
+    if (productId && otherId) return productId === otherId;
+    return titlesAgree(title, row.channelTitle);
+  });
+}
+
+async function findAutoMaster(tenantId, listing = {}) {
+  const { channelSkuCode, barcode } = listing;
   const codes = channelSkuMatchCodes(channelSkuCode);
   if (codes.length) {
-    const hit = await SkuMapping.findOne({
+    const hits = await SkuMapping.find({
       tenantId,
       channelSkuCodeNorm: { $in: codes },
       masterSkuId: { $ne: null },
       isActive: true,
     }).setOptions({ skipTenantFilter: true });
-    if (hit?.masterSkuId) {
-      return MasterSku.findById(hit.masterSkuId).setOptions({ skipTenantFilter: true });
+    for (const hit of hits) {
+      const master = await MasterSku.findById(hit.masterSkuId).setOptions({ skipTenantFilter: true });
+      if (master && await masterFitsListing(tenantId, master, listing)) return master;
     }
-    const byCode = await MasterSku.findOne({ tenantId, code: { $in: codes }, status: 'active' }).setOptions({ skipTenantFilter: true });
-    if (byCode) return byCode;
+    if (!hits.length) {
+      const byCode = await MasterSku.findOne({ tenantId, code: { $in: codes }, status: 'active' }).setOptions({ skipTenantFilter: true });
+      if (byCode && await masterFitsListing(tenantId, byCode, listing)) return byCode;
+    }
   }
   const bar = normalizeBarcode(barcode);
   if (bar) {
     const byBar = await MasterSku.findOne({ tenantId, barcode: bar, status: 'active' }).setOptions({ skipTenantFilter: true });
-    if (byBar) return byBar;
+    if (byBar && await masterFitsListing(tenantId, byBar, listing)) return byBar;
   }
   return null;
+}
+
+async function uniqueMasterCode(tenantId, preferred) {
+  const base = normalizeSkuCode(preferred).slice(0, 56) || 'SKU';
+  const taken = (code) => MasterSku.findOne({ tenantId, code }).setOptions({ skipTenantFilter: true }).select('_id').lean();
+  if (!(await taken(base))) return base;
+  for (let n = 2; n < 200; n += 1) {
+    const code = `${base}-${n}`;
+    if (!(await taken(code))) return code;
+  }
+  throw new HttpError(409, `Master SKU ${base} already exists`);
 }
 
 function listingExtras(row) {
@@ -278,7 +324,10 @@ async function ingestListing(tenantId, userId, row, options = {}) {
     // Listing arrived before Master SKU existed (or was unmapped by hand) —
     // rematch on every re-pull so same-code Amazon rows do not stay Unmapped.
     const auto = await findAutoMaster(tenantId, {
+      channel,
       channelSkuCode: existing.channelSkuCode || channelSkuCode,
+      channelProductId: existing.channelProductId || row.channelProductId,
+      channelTitle: existing.channelTitle || row.channelTitle || row.title,
       barcode: existing.barcode || row.barcode,
     });
     if (auto) {
@@ -300,7 +349,13 @@ async function ingestListing(tenantId, userId, row, options = {}) {
     return { action: 'exists', mapping: existing, master: null };
   }
 
-  const auto = await findAutoMaster(tenantId, { channelSkuCode, barcode: row.barcode });
+  const auto = await findAutoMaster(tenantId, {
+    channel,
+    channelSkuCode,
+    channelProductId: row.channelProductId,
+    channelTitle: row.channelTitle || row.title,
+    barcode: row.barcode,
+  });
   const mapping = await SkuMapping.create({
     tenantId,
     masterSkuId: auto?._id || null,
@@ -401,10 +456,13 @@ async function createMasterForListing(tenantId, userId, mapping, extras = {}) {
   const product = await findOrCreateProduct(tenantId, userId, mapping, extras);
   const attrs = extras.variantAttributes || {};
   const requested = extras.code === null ? undefined : (extras.code || mapping.channelSkuCode);
-  const code = await generateMasterCode(tenantId, {
+  let code = await generateMasterCode(tenantId, {
     productName: product.name,
     variantAttributes: attrs,
     requested,
+  }).catch(async (err) => {
+    if (err.statusCode !== 409 || !requested) throw err;
+    return uniqueMasterCode(tenantId, requested);
   });
   const master = await MasterSku.create({
     tenantId,
@@ -427,7 +485,7 @@ async function createMasterForListing(tenantId, userId, mapping, extras = {}) {
   mapping.lastSyncError = '';
   mapping.updatedBy = userId;
   await mapping.save();
-  await linkOpenOrders(tenantId, mapping);
+  if (extras.linkOrders !== false) await linkOpenOrders(tenantId, mapping);
   return { product, master, mapping };
 }
 
@@ -607,7 +665,56 @@ async function importChannel(tenantId, userId, channel, rows) {
     exists: results.filter((r) => r.result === 'exists').length,
     failed: results.filter((r) => r.result === 'failed').length,
     rows: results,
+    split: ch === 'shopify' ? (await splitSharedSkuListings(tenantId, userId)).split : 0,
   };
+}
+
+function listingProductKey(row) {
+  const id = String(row.channelProductId || '').trim();
+  if (id) return `id:${id}`;
+  return `title:${productTitleOf(row.channelTitle)}`;
+}
+
+/** Two Shopify products can reuse one SKU with different capital letters. Keep them on separate masters. */
+async function splitSharedSkuListings(tenantId, userId, options = {}) {
+  const norms = [...new Set((options.norms || []).map((code) => normalizeSkuCode(code)).filter(Boolean))];
+  const maps = await SkuMapping.find({
+    tenantId,
+    channel: 'shopify',
+    masterSkuId: { $ne: null },
+    isActive: { $ne: false },
+    ...(norms.length ? { channelSkuCodeNorm: { $in: norms } } : {}),
+  }).setOptions({ skipTenantFilter: true });
+  const groups = new Map();
+  maps.forEach((row) => {
+    const key = `${row.channelSkuCodeNorm}|${row.masterSkuId}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  let split = 0;
+  for (const rows of groups.values()) {
+    const productKeys = [...new Set(rows.map(listingProductKey))];
+    if (productKeys.length < 2) continue;
+    const master = await MasterSku.findById(rows[0].masterSkuId).setOptions({ skipTenantFilter: true });
+    const keeper = productKeys.find((key) => rows.some((row) => listingProductKey(row) === key && titlesAgree(row.channelTitle, master?.name)))
+      || productKeys[0];
+    for (const row of rows) {
+      if (listingProductKey(row) === keeper) continue;
+      row.masterSkuId = null;
+      row.syncStatus = 'unmapped';
+      await row.save();
+      await createMasterForListing(tenantId, userId, row, {
+        name: row.channelTitle,
+        variantName: row.channelTitle,
+        barcode: row.barcode,
+        sellingPrice: row.channelSellingPrice,
+        image: row.imageUrl,
+        linkOrders: options.linkOrders !== false,
+      });
+      split += 1;
+    }
+  }
+  return { split };
 }
 
 async function unmapListing(tenantId, userId, mapping) {
@@ -631,7 +738,10 @@ async function retryFailedMapping(tenantId, userId, mapping) {
     return { action: 'restored', mapping };
   }
   const auto = await findAutoMaster(tenantId, {
+    channel: mapping.channel,
     channelSkuCode: mapping.channelSkuCode,
+    channelProductId: mapping.channelProductId,
+    channelTitle: mapping.channelTitle,
     barcode: mapping.barcode,
   });
   if (auto) {
@@ -750,4 +860,5 @@ module.exports = {
   autoLinkSuggestedUnmapped,
   parseCsv,
   importChannel,
+  splitSharedSkuListings,
 };

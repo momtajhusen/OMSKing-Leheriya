@@ -61,6 +61,7 @@ function toOrderDto(doc) {
       gst: item.gst,
       imageUrl: item.imageUrl,
       vendor: item.vendor || '',
+      channelVariantId: item.channelVariantId || '',
       masterSkuId: item.masterSkuId ? String(item.masterSkuId) : '',
       fulfilmentSource: item.fulfilmentSource || order.fulfilmentSource || 'Offline',
       pack: item.pack || null,

@@ -16,6 +16,8 @@ const itemSchema = new mongoose.Schema({
   skuMappingId: { type: mongoose.Schema.Types.ObjectId, ref: 'SkuMapping', default: null },
   imageUrl: { type: String, default: '' },
   vendor: { type: String, default: '' },
+  channelVariantId: { type: String, default: '' },
+  channelProductId: { type: String, default: '' },
   fulfilmentSource: { type: String, default: 'Offline' },
   locationId: { type: String, default: '' },
   pack: {

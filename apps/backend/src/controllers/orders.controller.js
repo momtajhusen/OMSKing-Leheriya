@@ -441,6 +441,53 @@ async function withBarcodes(tenantId, dto) {
   return { ...dto, items: enrichedItems };
 }
 
+async function repairSharedSkuOrder(tenantId, userId, order) {
+  const SkuMapping = require('../models/SkuMapping');
+  const norms = [...new Set((order.items || []).map((item) => String(item.sku || '').trim().toUpperCase().replace(/\s+/g, '')).filter(Boolean))];
+  if (!norms.length) return order;
+  const maps = await SkuMapping.find({
+    tenantId,
+    channel: 'shopify',
+    channelSkuCodeNorm: { $in: norms },
+    masterSkuId: { $ne: null },
+    isActive: { $ne: false },
+  }).select('channelSkuCodeNorm channelProductId channelTitle masterSkuId').lean().setOptions({ skipTenantFilter: true });
+  const merged = norms.some((norm) => {
+    const rows = maps.filter((row) => row.channelSkuCodeNorm === norm);
+    const products = new Set(rows.map((row) => String(row.channelProductId || row.channelTitle || '')));
+    const masters = new Set(rows.map((row) => String(row.masterSkuId)));
+    return products.size > 1 && masters.size < products.size;
+  });
+  if (!merged) return order;
+  const { splitSharedSkuListings } = require('../services/catalogMapping.service');
+  await splitSharedSkuListings(tenantId, userId, { norms, linkOrders: false });
+  const freshMaps = await SkuMapping.find({
+    tenantId,
+    channel: 'shopify',
+    channelSkuCodeNorm: { $in: norms },
+    masterSkuId: { $ne: null },
+    isActive: { $ne: false },
+  }).select('channelSkuCodeNorm channelTitle masterSkuId').lean().setOptions({ skipTenantFilter: true });
+  let changed = false;
+  (order.items || []).forEach((item) => {
+    const norm = String(item.sku || '').trim().toUpperCase().replace(/\s+/g, '');
+    const title = String(item.name || '').split(' / ')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+    const hit = freshMaps.find((row) => {
+      if (row.channelSkuCodeNorm !== norm) return false;
+      const mapped = String(row.channelTitle || '').split(' / ')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+      return title && mapped && (title === mapped || title.startsWith(mapped) || mapped.startsWith(title));
+    });
+    if (!hit || String(item.masterSkuId || '') === String(hit.masterSkuId)) return;
+    item.masterSkuId = hit.masterSkuId;
+    changed = true;
+  });
+  if (changed) {
+    order.markModified('items');
+    await order.save();
+  }
+  return order;
+}
+
 async function getOrder(req, res) {
   const tenantId = merchantTenant(req);
   const [names, order] = await Promise.all([
@@ -448,7 +495,8 @@ async function getOrder(req, res) {
     findMaster(tenantId, req.params.orderId),
   ]);
   if (!order) throw new HttpError(404, 'Order not found');
-  const dto = scopeToVendor(await decorateOne(tenantId, order), names);
+  const repaired = await repairSharedSkuOrder(tenantId, req.user?.id || null, order);
+  const dto = scopeToVendor(await decorateOne(tenantId, repaired), names);
   if (names && !dto.subOrders.length) throw new HttpError(404, 'Order not found');
   const [noticed, barcoded, packaged, hsned] = await Promise.all([
     withAssignNotices(tenantId, dto),

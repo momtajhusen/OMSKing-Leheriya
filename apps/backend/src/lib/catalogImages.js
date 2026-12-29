@@ -59,6 +59,7 @@ function indexImages(products, masters, mappings) {
       remember(bySku, mapping.channelSkuCode, url);
       remember(bySku, mapping.channelVariantId, url);
       remember(bySku, mapping.channelTitle, url);
+      remember(bySku, String(mapping.channelTitle || '').split(' / ')[0], url);
       const master = String(mapping.masterSkuId || '');
       if (master && !variantPhoto.has(master)) variantPhoto.set(master, url);
     });
@@ -77,6 +78,15 @@ function indexImages(products, masters, mappings) {
     remember(bySku, mapping.channelSkuCode, url);
     remember(bySku, mapping.channelVariantId, url);
     remember(bySku, mapping.channelTitle, url);
+    remember(bySku, String(mapping.channelTitle || '').split(' / ')[0], url);
+  });
+  const photosBySku = new Map();
+  mappings.forEach((mapping) => {
+    const sku = String(mapping.channelSkuCode || '').trim().toLowerCase();
+    const url = firstImage([mapping.imageUrl]);
+    if (!sku || !url) return;
+    if (!photosBySku.has(sku)) photosBySku.set(sku, url);
+    else if (photosBySku.get(sku) !== url) bySku.set(`ambiguous:${sku}`, '1');
   });
   return bySku;
 }
@@ -139,6 +149,13 @@ function withImage(row, bySku) {
   // image does not stick. Never look up by product title when the line has a real SKU —
   // that overwrites Lehslub17 / leh6linen with the first variant of the same name.
   const sku = row.sku || row.code;
+  const skuKey = String(sku || '').trim().toLowerCase();
+  if (skuKey && bySku.get(`ambiguous:${skuKey}`)) {
+    const byTitle = imageForSku(bySku, String(row.name || row.title || row.channelTitle || '').split(' / ')[0]);
+    if (byTitle) return { ...row, imageUrl: byTitle };
+  }
+  const byVariant = row.channelVariantId ? imageForSku(bySku, row.channelVariantId) : '';
+  if (byVariant) return { ...row, imageUrl: byVariant };
   const byCode = imageForSku(bySku, sku);
   const byMaster = row.masterSkuId ? (bySku.get(`id:${row.masterSkuId}`) || '') : '';
   if (byCode || byMaster) return { ...row, imageUrl: firstImage([byCode, byMaster]) };

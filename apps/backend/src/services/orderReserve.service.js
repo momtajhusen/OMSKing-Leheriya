@@ -57,15 +57,30 @@ async function prepareChannelItems(tenantId, channel, items = []) {
   const next = [];
   for (const item of items) {
     const sku = String(item.sku || '').trim();
-    let mapping = sku && id
-      ? await SkuMapping.findOne({
+    let mapping = null;
+    if (id && item.channelVariantId) {
+      mapping = await SkuMapping.findOne({
+        tenantId,
+        channel: id,
+        channelVariantId: String(item.channelVariantId),
+        masterSkuId: { $ne: null },
+        isActive: { $ne: false },
+      }).setOptions({ skipTenantFilter: true });
+    }
+    if (!mapping && sku && id) {
+      const hits = await SkuMapping.find({
         tenantId,
         channel: id,
         isActive: { $ne: false },
-        channelSkuCode: sku,
+        channelSkuCodeNorm: sku.trim().toUpperCase().replace(/\s+/g, ''),
         masterSkuId: { $ne: null },
-      }).setOptions({ skipTenantFilter: true })
-      : null;
+      }).setOptions({ skipTenantFilter: true });
+      if (hits.length === 1) mapping = hits[0];
+      else if (hits.length > 1) {
+        const title = String(item.name || item.title || '').split(' / ')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+        mapping = hits.find((row) => String(row.channelTitle || '').split(' / ')[0].replace(/\s+/g, ' ').trim().toLowerCase() === title) || null;
+      }
+    }
     if (!mapping && id === 'shopify') mapping = await existingShopifyMapping(tenantId, sku, item);
     const warehouse = await warehouseForLocation(tenantId, id, item.locationId);
     const virtual = warehouse?.type === 'virtual';
