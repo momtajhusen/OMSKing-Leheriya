@@ -348,6 +348,7 @@ function packingSlipModel(order, subOrderId) {
     displayItems,
     awb,
     payLabel: pay.mode === 'COD' ? 'COD' : (pay.mode === 'Void' ? 'VOID' : 'PREPAID'),
+    payAmount: pay.mode === 'COD' ? (Number(pay.amount) || 0).toFixed(2) : '',
     pin,
     city,
     channelNo,
@@ -407,7 +408,9 @@ function packingSlipSheet(model, order) {
       ${barcodeSvg(model.awb, { height: 40, unit: 1.25 })}
     </div>
     <div class="row">
-      <div class="cell pay">${escapeHtml(model.payLabel)}</div>
+      <div class="cell pay${model.payLabel === 'COD' ? ' pay-cod' : ''}">${model.payLabel === 'COD'
+        ? `<div class="pay-k">Amount to be collected</div><div class="pay-mode">COD</div><div class="pay-amt">Rs ${escapeHtml(model.payAmount)}</div>`
+        : escapeHtml(model.payLabel)}</div>
       <div class="cell meta split">
         <div><b>Order Date:</b> ${escapeHtml(model.when)}</div>
         <div><b>Invoice No:</b> ${escapeHtml(model.invoiceNo)}</div>
@@ -519,6 +522,11 @@ const PACK_STYLES = `
     .barcode { display: block; margin: 0 auto; max-width: 100%; height: 36px; }
     .pay { flex: 0 0 34%; display: flex; align-items: center; justify-content: center;
       font-size: 20px; font-weight: 900; letter-spacing: 0.02em; }
+    .pay.pay-cod { flex-direction: column; gap: 1px; text-align: center; font-size: inherit;
+      font-weight: inherit; letter-spacing: 0; padding: 4px 6px; }
+    .pay-k { font-size: 8px; font-weight: 700; line-height: 1.15; }
+    .pay-mode { font-size: 18px; font-weight: 900; line-height: 1.05; }
+    .pay-amt { font-size: 13px; font-weight: 800; line-height: 1.1; }
     .meta { flex: 1; font-size: 9px; line-height: 1.3; }
     .meta b { font-weight: 700; }
     .oid { text-align: center; font-size: 12px; font-weight: 800; padding: 4px 7px; }

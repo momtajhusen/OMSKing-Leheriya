@@ -70,6 +70,32 @@ test('COD orders show COD on the same packing-slip layout', () => {
   assert.match(html, /Return Address:/);
 });
 
+test('COD packing slip shows the amount the delivery boy must collect', () => {
+  const html = labelHtml({
+    ...sample,
+    paymentMode: 'COD',
+    labelPaymentMode: 'COD',
+    total: 1979.10,
+    items: [{ ...sample.items[0], price: 1979.10 }],
+  });
+  assert.match(html, /Amount to be collected/);
+  assert.match(html, /\bCOD\b/);
+  assert.match(html, /Rs\s*1979\.10/);
+  assert.doesNotMatch(labelHtml(sample), /Amount to be collected/);
+});
+
+test('partial COD prints the remaining collectable amount, not the full order total', () => {
+  const html = labelHtml({
+    ...sample,
+    paymentMode: 'COD',
+    labelPaymentMode: 'COD',
+    total: 1499,
+    codAmount: 500,
+  });
+  assert.match(html, /Rs\s*500\.00/);
+  assert.doesNotMatch(html, /Rs\s*1499\.00/);
+});
+
 test('Blue Dart uses the same packing-slip format', () => {
   const html = labelHtml({ ...sample, courier: 'Bluedart', awb: '80200589770' });
   assert.match(html, /Bluedart:\s*80200589770/);
