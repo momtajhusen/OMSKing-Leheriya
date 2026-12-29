@@ -157,8 +157,30 @@ test('Generate Label alone is one page — no trailing blank sheet', () => {
   // Clip sheet inside a fixed 4×6 box so Chrome cannot paginate overflow onto a blank page 2.
   assert.match(html, /@media print[\s\S]*?\.page:last-child\s*\{[^}]*page-break-after:\s*avoid/);
   assert.match(html, /@media print[\s\S]*?\.sheet\s*\{[^}]*position:\s*absolute/);
-  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*height:\s*6in/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*height:\s*100%/);
   assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*overflow:\s*hidden/);
+});
+
+test('label Price is without GST and Amount equals Price plus GST', () => {
+  const html = labelHtml({
+    ...sample,
+    paymentMode: 'COD',
+    labelPaymentMode: 'COD',
+    shipState: 'Kerala',
+    warehouseState: 'Delhi',
+    total: 2199,
+    items: [{ name: 'Exclusive Banarasi Unstitched Salwar Suit', sku: 'LEH12463', qty: 1, price: 2199, gst: 5 }],
+  });
+  assert.match(html, /<td class="r">2094\.29<\/td>\s*<td class="c">1<\/td>\s*<td class="r">104\.71<\/td>\s*<td class="r">2199\.00<\/td>/);
+  assert.doesNotMatch(html, /<td class="r">2199\.00<\/td>\s*<td class="c">1<\/td>/);
+});
+
+test('print label fills the paper and stays centered', () => {
+  const html = labelHtml(sample);
+  assert.match(html, /@media print[\s\S]*html,\s*body\s*\{[^}]*width:\s*100%/);
+  assert.match(html, /@media print[\s\S]*html,\s*body\s*\{[^}]*justify-content:\s*center/);
+  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*width:\s*100%/);
+  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*height:\s*100%/);
 });
 
 test('Label + Invoice keeps exactly two sheets and never breaks after the last one', () => {

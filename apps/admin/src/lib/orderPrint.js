@@ -312,13 +312,14 @@ function packingSlipSheet(model, order) {
     const name = item.name || item.title || 'Item';
     const sku = item.sku ? ` (SKU:${item.sku})` : '';
     const qty = Math.max(1, Number(item.qty) || 1);
-    const price = Number(item.finalPrice || item.price) || 0;
     const gst = (Number(tax?.cgst) || 0) + (Number(tax?.sgst) || 0) + (Number(tax?.igst) || 0);
-    const amount = Number(tax?.gross) || price * qty;
+    const price = Number(tax?.taxable);
+    const taxable = Number.isFinite(price) ? price : (Number(item.finalPrice || item.price) || 0) * qty;
+    const amount = Math.round((taxable + gst) * 100) / 100;
     return `<tr>
       <td class="c">${index + 1}</td>
       <td>${escapeHtml(name)}${escapeHtml(sku)}</td>
-      <td class="r">${price.toFixed(2)}</td>
+      <td class="r">${taxable.toFixed(2)}</td>
       <td class="c">${qty}</td>
       <td class="r">${gst > 0 ? gst.toFixed(2) : '—'}</td>
       <td class="r">${amount.toFixed(2)}</td>
@@ -478,12 +479,13 @@ const PACK_STYLES = `
     @media print {
       @page { size: 4in 6in; margin: 0; }
       html, body {
-        width: 4in !important; height: auto !important;
+        width: 100% !important; height: 100% !important;
         margin: 0 !important; padding: 0 !important; overflow: hidden !important;
+        display: flex !important; align-items: center !important; justify-content: center !important;
       }
       .page {
-        width: 4in !important; height: 6in !important; max-height: 6in !important;
-        margin: 0 !important; padding: 0 !important; overflow: hidden !important;
+        width: 100% !important; height: 100% !important; max-height: 100% !important;
+        margin: 0 auto !important; padding: 0 !important; overflow: hidden !important;
         position: relative !important;
         page-break-after: avoid !important; break-after: avoid !important;
         page-break-inside: avoid !important; break-inside: avoid !important;
