@@ -36,7 +36,7 @@ test.before(async () => {
 
   const tenant = await Tenant.create({ name: 'Barcode Co', slug: `barcode-${Date.now()}`, kind: 'merchant', status: 'active' });
   const other = await Tenant.create({ name: 'Other Co', slug: `barcode-other-${Date.now()}`, kind: 'merchant', status: 'active' });
-  const role = await Role.create({ tenantId: tenant._id, code: 'ops', name: 'ops', permissions: ['orders.view'], isSystem: true });
+  const role = await Role.create({ tenantId: tenant._id, code: 'ops', name: 'ops', permissions: ['orders.view', 'orders.edit'], isSystem: true });
   await User.create({
     tenantId: tenant._id,
     fullName: 'Ops',
@@ -78,5 +78,20 @@ test('order detail shows each item barcode from its master SKU, in this company 
   const barcodeOf = (sku) => items.find((item) => item.sku === sku).barcode;
   assert.equal(barcodeOf('LEHKCPC106'), '8901234567890', 'linked master SKU');
   assert.equal(barcodeOf('lehkcpc123'), '8901234567123', 'matched by SKU code');
+  assert.equal(barcodeOf('LEHKCPC999'), '', 'another company barcode never leaks');
+});
+
+test('saving order notes still returns each item barcode from its master SKU', async () => {
+  const token = await login('ops@barcode.test');
+  const res = await fetch(`${base}/api/v1/orders/B-1/notes`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ notes: 'Pack separately' }),
+  });
+  assert.equal(res.status, 200);
+  const items = (await res.json()).data.items;
+  const barcodeOf = (sku) => items.find((item) => item.sku === sku).barcode;
+  assert.equal(barcodeOf('LEHKCPC106'), '8901234567890', 'linked master SKU stays on the saved order');
+  assert.equal(barcodeOf('lehkcpc123'), '8901234567123', 'SKU match stays on the saved order');
   assert.equal(barcodeOf('LEHKCPC999'), '', 'another company barcode never leaks');
 });

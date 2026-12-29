@@ -197,9 +197,13 @@ function returnAddressOf(order) {
   return parts.join(', ');
 }
 
+function packHasSize(pack) {
+  return Boolean(pack && ((Number(pack.lengthCm) || 0) || (Number(pack.breadthCm) || 0) || (Number(pack.heightCm) || 0)));
+}
+
 function packDimsOf(order) {
-  const packs = (order.items || []).map((item) => item.pack).filter(Boolean);
-  if (!packs.length && order.pack) packs.push(order.pack);
+  const packs = (order.items || []).map((item) => item.pack).filter(packHasSize);
+  if (!packs.length && packHasSize(order.pack)) packs.push(order.pack);
   const length = Math.max(0, ...packs.map((p) => Number(p.lengthCm) || 0), Number(order.lengthCm) || 0);
   const breadth = Math.max(0, ...packs.map((p) => Number(p.breadthCm) || 0), Number(order.breadthCm) || 0);
   const height = Math.max(0, ...packs.map((p) => Number(p.heightCm) || 0), Number(order.heightCm) || 0);
@@ -219,7 +223,8 @@ function invoiceSellerName(order) {
 function formatLabelDate(value) {
   const d = value ? new Date(value) : new Date();
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-IN', {
+  return d.toLocaleString('en-US', {
+    timeZone: 'Asia/Kolkata',
     month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }
@@ -466,10 +471,11 @@ const PACK_STYLES = `
     .pay-words { font-size: 7px; font-weight: 600; line-height: 1.15; }
     .total { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; padding: 4px 7px; }
     .meta { flex: 1; font-size: 9px; line-height: 1.3; }
+    .meta div { display: flex; justify-content: space-between; gap: 8px; }
     .meta b { font-weight: 700; }
     .oid { text-align: center; font-size: 12px; font-weight: 800; padding: 4px 7px; }
     table.items { width: 100%; border-collapse: collapse; font-size: 9px; }
-    table.items th, table.items td { border-top: 1px solid #111; padding: 3px 4px; vertical-align: top; }
+    table.items th, table.items td { border: 1px solid #111; padding: 3px 4px; vertical-align: top; }
     table.items th { background: #f3f3f3; text-align: left; font-size: 8px; }
     table.items .c { text-align: center; width: 24px; }
     table.items .r { text-align: right; width: 44px; }
@@ -479,12 +485,12 @@ const PACK_STYLES = `
     @media print {
       @page { size: 4in 6in; margin: 0; }
       html, body {
-        width: 100% !important; height: 100% !important;
-        margin: 0 !important; padding: 0 !important; overflow: hidden !important;
-        display: flex !important; align-items: center !important; justify-content: center !important;
+        width: 100% !important; height: auto !important;
+        margin: 0 !important; padding: 0 !important; overflow: visible !important;
+        display: block !important;
       }
       .page {
-        width: 100% !important; height: 100% !important; max-height: 100% !important;
+        width: 4in !important; height: 6in !important; max-height: 6in !important;
         margin: 0 auto !important; padding: 0 !important; overflow: hidden !important;
         position: relative !important;
         page-break-after: avoid !important; break-after: avoid !important;

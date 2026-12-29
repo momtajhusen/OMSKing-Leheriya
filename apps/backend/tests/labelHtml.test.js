@@ -157,7 +157,7 @@ test('Generate Label alone is one page — no trailing blank sheet', () => {
   // Clip sheet inside a fixed 4×6 box so Chrome cannot paginate overflow onto a blank page 2.
   assert.match(html, /@media print[\s\S]*?\.page:last-child\s*\{[^}]*page-break-after:\s*avoid/);
   assert.match(html, /@media print[\s\S]*?\.sheet\s*\{[^}]*position:\s*absolute/);
-  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*height:\s*100%/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*height:\s*6in/);
   assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*overflow:\s*hidden/);
 });
 
@@ -175,12 +175,20 @@ test('label Price is without GST and Amount equals Price plus GST', () => {
   assert.doesNotMatch(html, /<td class="r">2199\.00<\/td>\s*<td class="c">1<\/td>/);
 });
 
+test('Label + Invoice print keeps the two sheets one above the other, not side by side', () => {
+  const html = labelInvoiceHtml(sample);
+  assert.doesNotMatch(html, /@media print[\s\S]*html,\s*body\s*\{[^}]*display:\s*flex/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*width:\s*4in/);
+  assert.match(html, /@media print[\s\S]*?\.page\s*\{[^}]*margin:\s*0 auto/);
+  assert.match(html, /\.page \+ \.page\s*\{[^}]*page-break-before:\s*always/);
+});
+
 test('print label fills the paper and stays centered', () => {
   const html = labelHtml(sample);
   assert.match(html, /@media print[\s\S]*html,\s*body\s*\{[^}]*width:\s*100%/);
-  assert.match(html, /@media print[\s\S]*html,\s*body\s*\{[^}]*justify-content:\s*center/);
-  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*width:\s*100%/);
-  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*height:\s*100%/);
+  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*margin:\s*0 auto/);
+  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*width:\s*4in/);
+  assert.match(html, /@media print[\s\S]*\.page\s*\{[^}]*height:\s*6in/);
 });
 
 test('Label + Invoice keeps exactly two sheets and never breaks after the last one', () => {
@@ -222,6 +230,23 @@ test('Dim|Wt uses order.pack / weightKg when item.pack is missing (package defau
   });
   assert.match(html, /10x10x10 cm/);
   assert.match(html, /0\.45 Kg/);
+});
+
+test('Dim|Wt uses package defaults when the order line stored a zero-size pack', () => {
+  const html = labelHtml({
+    ...sample,
+    weightKg: 0.45,
+    pack: { lengthCm: 10, breadthCm: 10, heightCm: 10, weightKg: 0.45 },
+    items: [{ ...sample.items[0], pack: { lengthCm: 0, breadthCm: 0, heightCm: 0, weightKg: 0 } }],
+  });
+  assert.match(html, /Dim \| Wt:<\/b> 10x10x10 cm \| 0\.45 Kg/);
+});
+
+test('packing slip date matches the old label format and meta values sit on the right', () => {
+  const html = labelHtml({ ...sample, createdAt: '2026-12-10T13:29:00.000Z' });
+  assert.match(html, /Order Date:<\/b> Dec 10, 2026, 18:59/);
+  assert.match(html, /\.meta div \{[^}]*justify-content:\s*space-between/);
+  assert.match(html, /table\.items th, table\.items td \{[^}]*border:\s*1px solid #111/);
 });
 
 test('Delhi seller to Delhi buyer shows CGST+SGST on label GST column, not blank IGST', () => {

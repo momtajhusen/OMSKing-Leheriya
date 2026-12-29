@@ -246,9 +246,9 @@ async function decorateOne(tenantId, doc) {
     : [target, ...open];
   const desk = applyDeskRules(rows.map((row) => toOrderDto(row)), pools);
   const mine = desk.find((row) => row.id === target.orderNo) || desk[0];
-  if (!mine) return toOrderDto(target);
+  if (!mine) return withBarcodes(tenantId, toOrderDto(target));
   const [painted] = await presentOrders(tenantId, [mine]);
-  return painted;
+  return withBarcodes(tenantId, painted);
 }
 
 /** Booked OMSKing shipments with no courier scan yet are still waiting for pickup. */
