@@ -31,7 +31,7 @@ jobs:
             git config --global --add safe.directory /home/ubuntu/Momtaj_Projects/omskingleheriya_backend || true
             git fetch origin main
             git reset --hard origin/main
-            git clean -fd -e .env -e '.env.*' -e 'apps/backend/.env' -e 'apps/backend/.env.*' -e ecosystem.config.js
+            git clean -fd -e .env -e '.env.*' -e 'apps/backend/.env' -e 'apps/backend/.env.*' -e ecosystem.config.js -e uploads -e apps/backend/uploads
             pnpm install --frozen-lockfile
             pm2 restart omsking-backend --update-env
             pm2 save

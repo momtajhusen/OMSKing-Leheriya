@@ -90,6 +90,41 @@ function pinOf(order) {
   return match ? match[1] : '';
 }
 
+const WORD_ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const WORD_TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function twoDigitWords(n) {
+  if (n < 20) return WORD_ONES[n];
+  const ten = WORD_TENS[Math.floor(n / 10)];
+  const one = WORD_ONES[n % 10];
+  return one ? `${ten} ${one}` : ten;
+}
+
+function wholeRupeesInWords(n) {
+  if (n === 0) return 'Zero';
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const hundred = Math.floor((n % 1000) / 100);
+  const rest = n % 100;
+  const parts = [];
+  if (crore) parts.push(`${twoDigitWords(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigitWords(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigitWords(thousand)} Thousand`);
+  if (hundred) parts.push(`${WORD_ONES[hundred]} Hundred`);
+  if (rest) parts.push(`${parts.length ? 'And ' : ''}${twoDigitWords(rest)}`);
+  return parts.join(' ');
+}
+
+function rupeesInWords(amount) {
+  const paiseTotal = Math.round((Number(amount) || 0) * 100);
+  const rupees = Math.floor(paiseTotal / 100);
+  const paise = paiseTotal % 100;
+  const rupeeWords = `${wholeRupeesInWords(rupees)} Rupees`;
+  if (!paise) return `${rupeeWords} Only`;
+  return `${rupeeWords} And ${twoDigitWords(paise)} Paise Only`;
+}
+
 function paymentOf(order) {
   const raw = `${order.labelPaymentMode || ''} ${order.paymentMode || ''}`;
   const cod = /cod|cash on delivery/i.test(raw);
@@ -236,6 +271,8 @@ function packingSlipModel(order, subOrderId) {
     awb,
     payLabel: pay.mode === 'COD' ? 'COD' : (pay.mode === 'Void' ? 'VOID' : 'PREPAID'),
     payAmount: pay.mode === 'COD' ? (Number(pay.amount) || 0).toFixed(2) : '',
+    payWords: pay.mode === 'COD' ? rupeesInWords(pay.amount) : '',
+    routeCode: String(order.routeCode || order.destinationCode || '').trim(),
     pin,
     city,
     channelNo,
@@ -265,22 +302,28 @@ function brandCellHtml(model) {
   if (src && (/^data:image\//i.test(src) || /^https?:\/\//i.test(src))) {
     return `<img class="brand-logo" src="${escapeHtml(src)}" alt="${name}" />`;
   }
-  return `<div class="brand-mark">${name}</div><div class="brand-sub">${name}</div>`;
+  return `<div class="brand-mark">${name}</div>`;
 }
 
 function packingSlipSheet(model, order) {
+  const taxHead = model.taxLines.some(({ tax }) => (Number(tax?.igst) || 0) > 0) ? 'IGST' : 'GST';
+  const orderTotal = (Number(model.totals?.gross) || Number(order.total) || 0).toFixed(2);
   const productRows = model.taxLines.map(({ item, tax }, index) => {
     const name = item.name || item.title || 'Item';
     const sku = item.sku ? ` (SKU:${item.sku})` : '';
     const qty = Math.max(1, Number(item.qty) || 1);
-    const igst = Number(tax?.igst) || 0;
+    const price = Number(item.finalPrice || item.price) || 0;
+    const gst = (Number(tax?.cgst) || 0) + (Number(tax?.sgst) || 0) + (Number(tax?.igst) || 0);
+    const amount = Number(tax?.gross) || price * qty;
     return `<tr>
       <td class="c">${index + 1}</td>
       <td>${escapeHtml(name)}${escapeHtml(sku)}</td>
+      <td class="r">${price.toFixed(2)}</td>
       <td class="c">${qty}</td>
-      <td class="r">${igst ? igst.toFixed(2) : '—'}</td>
+      <td class="r">${gst > 0 ? gst.toFixed(2) : '—'}</td>
+      <td class="r">${amount.toFixed(2)}</td>
     </tr>`;
-  }).join('') || `<tr><td class="c">1</td><td>—</td><td class="c">1</td><td class="r">—</td></tr>`;
+  }).join('') || `<tr><td class="c">1</td><td>—</td><td class="r">—</td><td class="c">1</td><td class="r">—</td><td class="r">—</td></tr>`;
 
   return `<div class="sheet">
     <div class="row">
@@ -298,9 +341,10 @@ function packingSlipSheet(model, order) {
     </div>
     <div class="row">
       <div class="cell pay${model.payLabel === 'COD' ? ' pay-cod' : ''}">${model.payLabel === 'COD'
-        ? `<div class="pay-k">Amount to be collected</div><div class="pay-mode">COD</div><div class="pay-amt">Rs ${escapeHtml(model.payAmount)}</div>`
+        ? `<div class="pay-k">Amount to be collected</div><div class="pay-mode">COD</div><div class="pay-amt">Rs ${escapeHtml(model.payAmount)}</div><div class="pay-words">(${escapeHtml(model.payWords)})</div>`
         : escapeHtml(model.payLabel)}</div>
       <div class="cell meta split">
+        <div><b>Route Code:</b> ${escapeHtml(model.routeCode || '—')}</div>
         <div><b>Order Date:</b> ${escapeHtml(model.when)}</div>
         <div><b>Invoice No:</b> ${escapeHtml(model.invoiceNo)}</div>
         <div><b>Invoice Date:</b> ${escapeHtml(model.when)}</div>
@@ -313,11 +357,12 @@ function packingSlipSheet(model, order) {
     <div class="row items-row">
       <table class="items">
         <thead>
-          <tr><th class="c">#</th><th>Product Name &amp; SKU</th><th class="c">Qty</th><th class="r">IGST</th></tr>
+          <tr><th class="c">#</th><th>Product Name &amp; SKU</th><th class="r">Price</th><th class="c">Qty</th><th class="r">${taxHead}</th><th class="r">Amount</th></tr>
         </thead>
         <tbody>${productRows}</tbody>
       </table>
     </div>
+    <div class="row"><div class="cell total" style="flex:1"><span>Order Total</span><b>Rs ${escapeHtml(orderTotal)}</b></div></div>
     <div class="row">
       <div class="cell ret" style="flex:1">
         <div><b>Return Address:</b> ${escapeHtml(returnBlock(order))}</div>
@@ -411,11 +456,14 @@ const PACK_STYLES = `
     .barcode { display: block; margin: 0 auto; max-width: 100%; height: 36px; }
     .pay { flex: 0 0 34%; display: flex; align-items: center; justify-content: center;
       font-size: 20px; font-weight: 900; letter-spacing: 0.02em; }
+    .pay { flex-basis: 42%; }
     .pay.pay-cod { flex-direction: column; gap: 1px; text-align: center; font-size: inherit;
       font-weight: inherit; letter-spacing: 0; padding: 4px 6px; }
     .pay-k { font-size: 8px; font-weight: 700; line-height: 1.15; }
-    .pay-mode { font-size: 18px; font-weight: 900; line-height: 1.05; }
+    .pay-mode { font-size: 16px; font-weight: 900; line-height: 1.05; }
     .pay-amt { font-size: 13px; font-weight: 800; line-height: 1.1; }
+    .pay-words { font-size: 7px; font-weight: 600; line-height: 1.15; }
+    .total { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; padding: 4px 7px; }
     .meta { flex: 1; font-size: 9px; line-height: 1.3; }
     .meta b { font-weight: 700; }
     .oid { text-align: center; font-size: 12px; font-weight: 800; padding: 4px 7px; }

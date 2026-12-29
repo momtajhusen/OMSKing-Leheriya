@@ -81,7 +81,38 @@ test('COD packing slip shows the amount the delivery boy must collect', () => {
   assert.match(html, /Amount to be collected/);
   assert.match(html, /\bCOD\b/);
   assert.match(html, /Rs\s*1979\.10/);
+  assert.match(html, /One Thousand Nine Hundred And Seventy Nine Rupees And Ten Paise Only/);
   assert.doesNotMatch(labelHtml(sample), /Amount to be collected/);
+});
+
+test('packing slip matches the old COD label columns, order total, and logo image', () => {
+  const logoSrc = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const html = labelHtml({
+    ...sample,
+    paymentMode: 'COD',
+    labelPaymentMode: 'COD',
+    shipState: 'Gujarat',
+    warehouseState: 'Delhi',
+    total: 1979.10,
+    logoSrc,
+    items: [{
+      name: 'Leheriya Exclusive Premium Quality Kota',
+      sku: 'LH-KD-8422',
+      qty: 1,
+      price: 1979.10,
+      gst: 5,
+    }],
+  });
+  assert.match(html, /class="brand-logo"/);
+  assert.doesNotMatch(html, /class="brand-mark"/);
+  assert.match(html, /<th class="r">Price<\/th>/);
+  assert.match(html, /<th class="c">Qty<\/th>/);
+  assert.match(html, /<th class="r">IGST<\/th>/);
+  assert.match(html, /<th class="r">Amount<\/th>/);
+  assert.match(html, /Order Total/);
+  assert.match(html, /Route Code:/);
+  assert.match(html, /Rs\s*1979\.10/);
+  assert.match(html, /LH-KD-8422/);
 });
 
 test('partial COD prints the remaining collectable amount, not the full order total', () => {
@@ -92,8 +123,9 @@ test('partial COD prints the remaining collectable amount, not the full order to
     total: 1499,
     codAmount: 500,
   });
-  assert.match(html, /Rs\s*500\.00/);
-  assert.doesNotMatch(html, /Rs\s*1499\.00/);
+  assert.match(html, /pay-amt">Rs 500\.00/);
+  assert.doesNotMatch(html, /pay-amt">Rs 1499\.00/);
+  assert.match(html, /Order Total<\/span><b>Rs 1499\.00<\/b>/);
 });
 
 test('Blue Dart uses the same packing-slip format', () => {

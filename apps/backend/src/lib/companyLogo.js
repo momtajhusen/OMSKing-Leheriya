@@ -27,7 +27,7 @@ function brandMarkHtml(brand, logoSrc, { escapeHtml }) {
   if (src && (/^data:image\//i.test(src) || /^https?:\/\//i.test(src))) {
     return `<img class="brand-logo" src="${escapeHtml(src)}" alt="${name}" />`;
   }
-  return `<div class="brand-mark">${name}</div><div class="brand-sub">${name}</div>`;
+  return `<div class="brand-mark">${name}</div>`;
 }
 
 module.exports = { logoDataUri, brandMarkHtml };
