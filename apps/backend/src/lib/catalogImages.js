@@ -42,27 +42,39 @@ function expandKeys(keys) {
   return [...out];
 }
 
+function titleKey(value) {
+  return String(value || '').split(' / ')[0].trim();
+}
+
 function indexImages(products, masters, mappings) {
   const byProduct = new Map();
   const bySku = new Map();
   products.forEach((product) => {
     const url = firstImage(product.images);
     if (url) byProduct.set(String(product._id), url);
-    if (url && product.name) remember(bySku, product.name, url);
   });
   const variantPhoto = new Map();
-  [...mappings]
-    .sort((a, b) => Number(b.channel === 'shopify') - Number(a.channel === 'shopify'))
-    .forEach((mapping) => {
-      const url = firstImage([mapping.imageUrl]);
-      if (!url) return;
-      remember(bySku, mapping.channelSkuCode, url);
-      remember(bySku, mapping.channelVariantId, url);
-      remember(bySku, mapping.channelTitle, url);
-      remember(bySku, String(mapping.channelTitle || '').split(' / ')[0], url);
-      const master = String(mapping.masterSkuId || '');
-      if (master && !variantPhoto.has(master)) variantPhoto.set(master, url);
-    });
+  const sorted = [...mappings]
+    .sort((a, b) => Number(b.channel === 'shopify') - Number(a.channel === 'shopify'));
+  sorted.forEach((mapping) => {
+    const url = firstImage([mapping.imageUrl]);
+    if (!url) return;
+    remember(bySku, mapping.channelSkuCode, url);
+    remember(bySku, mapping.channelVariantId, url);
+    remember(bySku, mapping.channelTitle, url);
+    remember(bySku, titleKey(mapping.channelTitle), url);
+    const sku = String(mapping.channelSkuCode || '').trim().toLowerCase();
+    const title = titleKey(mapping.channelTitle).toLowerCase();
+    if (sku && title) remember(bySku, `share:${sku}:${title}`, url);
+    const master = String(mapping.masterSkuId || '');
+    if (master && !variantPhoto.has(master)) variantPhoto.set(master, url);
+  });
+  // Product photo is only a fallback. Many saved product images belong to another
+  // listing, and writing them first made a shared title paint the wrong order photo.
+  products.forEach((product) => {
+    const url = firstImage(product.images);
+    if (url && product.name) remember(bySku, product.name, url);
+  });
   const urlForMaster = new Map();
   masters.forEach((master) => {
     const url = variantPhoto.get(String(master._id)) || byProduct.get(String(master.productId));
@@ -78,15 +90,23 @@ function indexImages(products, masters, mappings) {
     remember(bySku, mapping.channelSkuCode, url);
     remember(bySku, mapping.channelVariantId, url);
     remember(bySku, mapping.channelTitle, url);
-    remember(bySku, String(mapping.channelTitle || '').split(' / ')[0], url);
+    remember(bySku, titleKey(mapping.channelTitle), url);
+    const sku = String(mapping.channelSkuCode || '').trim().toLowerCase();
+    const title = titleKey(mapping.channelTitle).toLowerCase();
+    if (sku && title) remember(bySku, `share:${sku}:${title}`, url);
   });
-  const photosBySku = new Map();
+  // Same SKU on Shopify and Amazon is one product with two channel photos.
+  // It is ambiguous only when that SKU is mapped to more than one master.
+  const mastersBySku = new Map();
   mappings.forEach((mapping) => {
     const sku = String(mapping.channelSkuCode || '').trim().toLowerCase();
-    const url = firstImage([mapping.imageUrl]);
-    if (!sku || !url) return;
-    if (!photosBySku.has(sku)) photosBySku.set(sku, url);
-    else if (photosBySku.get(sku) !== url) bySku.set(`ambiguous:${sku}`, '1');
+    const master = String(mapping.masterSkuId || '');
+    if (!sku || !master) return;
+    if (!mastersBySku.has(sku)) mastersBySku.set(sku, new Set());
+    mastersBySku.get(sku).add(master);
+  });
+  mastersBySku.forEach((ids, sku) => {
+    if (ids.size > 1) bySku.set(`ambiguous:${sku}`, '1');
   });
   return bySku;
 }
@@ -150,8 +170,15 @@ function withImage(row, bySku) {
   // that overwrites Lehslub17 / leh6linen with the first variant of the same name.
   const sku = row.sku || row.code;
   const skuKey = String(sku || '').trim().toLowerCase();
+  const lineTitle = titleKey(row.name || row.title || row.channelTitle);
   if (skuKey && bySku.get(`ambiguous:${skuKey}`)) {
-    const byTitle = imageForSku(bySku, String(row.name || row.title || row.channelTitle || '').split(' / ')[0]);
+    const byVariant = row.channelVariantId ? imageForSku(bySku, row.channelVariantId) : '';
+    if (byVariant) return { ...row, imageUrl: byVariant };
+    const byMaster = row.masterSkuId ? (bySku.get(`id:${row.masterSkuId}`) || '') : '';
+    if (byMaster) return { ...row, imageUrl: byMaster };
+    const byShare = lineTitle ? (bySku.get(`share:${skuKey}:${lineTitle.toLowerCase()}`) || '') : '';
+    if (byShare) return { ...row, imageUrl: byShare };
+    const byTitle = imageForSku(bySku, lineTitle);
     if (byTitle) return { ...row, imageUrl: byTitle };
   }
   const byVariant = row.channelVariantId ? imageForSku(bySku, row.channelVariantId) : '';
