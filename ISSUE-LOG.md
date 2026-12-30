@@ -155,3 +155,20 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Difference from prior occurrence: N/A
 - Fix applied: Print Label ab Myntra ka label PDF aur Myntra ka invoice PDF print karta hai. GST Invoice Myntra portal invoice kholta hai. `/label-invoice` Myntra aur Amazon dono par OMSKing label banana band karta hai. Local check kiya, live Myntra document download nahi kiya, deploy nahi.
 - Match: new issue.
+
+## 2026-12-30 — Live Myntra Print Label par pdf-lib missing
+
+- Date: 2026-12-30
+- Area / component: live VPS deploy, Myntra Print Label, pdf-lib
+- Symptom: Live order `MYN-100586752796` par Print Label ke baad error aaya: `Cannot find module 'pdf-lib'`. Label aur invoice print nahi hue.
+- Root cause: Myntra label aur invoice PDF jodne ke liye `pdf-lib` chahiye. Live deploy par `pnpm install --frozen-lockfile` ne poocha "modules directories will be removed and reinstalled from scratch" aur install poora nahi hua. Code `71cfed3` aa gaya, lekin `pdf-lib` `node_modules` mein nahi aaya. Health check phir bhi pass ho gaya, kyunki API start ke liye yeh package nahi chahiye.
+- Files changed: `.github/workflows/deploy-backend.yml`, `apps/backend/tests/deployInstall.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: live Myntra order `MYN-100586752796`. Wahi missing package har Myntra Print Label par invoice ke saath fail karta.
+- Recurrence count: 2
+- Previous-fix completeness: partial. Portal PDF print code live aa gaya, lekin naya package install nahi hua, isliye Print Label error de raha tha.
+- Difference from prior occurrence: Pehle OMSKing apna label bana raha tha. Is baar portal print code live tha, lekin `pdf-lib` missing hone se print ruk gaya.
+- Flag: RECURRING
+- Why previous fix failed: Deploy ne package install ka prompt skip/abort kar diya, aur restart se pehle `pdf-lib` load check nahi kiya.
+- Structural fix: Deploy `CI=true pnpm install --frozen-lockfile` chalata hai, aur `pdf-lib` load na ho to restart se pehle fail hota hai.
+- Fix applied: Live server par `pdf-lib` install kiya. Backend se package load hota hai. Public health 200. Live Myntra label dubara print nahi kiya. Deploy workflow ka fix local hai, commit nahi.
+- Match: recurring. Wahi Myntra print, lekin is baar missing package.
