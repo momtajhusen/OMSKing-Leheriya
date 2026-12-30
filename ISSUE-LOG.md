@@ -172,3 +172,20 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Structural fix: Deploy `CI=true pnpm install --frozen-lockfile` chalata hai, aur `pdf-lib` load na ho to restart se pehle fail hota hai.
 - Fix applied: Live server par `pdf-lib` install kiya. Backend se package load hota hai. Public health 200. Live Myntra label dubara print nahi kiya. Deploy workflow ka fix local hai, commit nahi.
 - Match: recurring. Wahi Myntra print, lekin is baar missing package.
+
+## 2026-12-30 — Live deploy pdf-lib check galat folder se chala
+
+- Date: 2026-12-30
+- Area / component: live VPS deploy, pdf-lib check
+- Symptom: Deploy fix live karte waqt backend deploy fail hua. Log: `Cannot find module 'pdf-lib'`. API 200 rahi, kyunki restart se pehle check fail ho gaya.
+- Root cause: `pdf-lib` backend dependency hai. pnpm use `apps/backend/node_modules` mein rakhta hai, repo root par nahi. Naya check `node -e "require('pdf-lib')"` repo root se chala, isliye package hone ke baad bhi deploy ruk gaya.
+- Files changed: `.github/workflows/deploy-backend.yml`, `apps/backend/tests/deployInstall.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: N/A — live API chalti rahi, restart nahi hua
+- Recurrence count: 3
+- Previous-fix completeness: partial. `CI=true` install chal gaya aur `pdf-lib` backend folder se load hota tha, lekin check root folder se tha.
+- Difference from prior occurrence: Pehle package install hi nahi hua. Is baar package install ho gaya, lekin check galat folder se fail hua.
+- Flag: RECURRING
+- Why previous fix failed: Check ne yeh nahi dekha ki backend `apps/backend` se start hota hai.
+- Structural fix: Deploy `apps/backend` mein jaakar `pdf-lib` load karta hai, phir repo root par wapas aata hai.
+- Fix applied: Check ka folder theek kiya. Live deploy iske baad.
+- Match: recurring. Wahi pdf-lib deploy, lekin is baar check ka folder galat tha.
