@@ -1,0 +1,28 @@
+---
+description: Investigate each new issue to the root cause and fix every matching case
+alwaysApply: true
+---
+
+# Root-cause fix
+
+When the user reports a new issue, find the main reason and fix the whole class of problem. Do not patch only the one order, SKU, or screen they named.
+
+## Check deeply
+
+1. Compare the bad screen with the source of truth: channel order, stored OMS line, mapping, master SKU, and the code that paints or saves that field.
+2. Ask why this record is wrong, then search for the same cause on other records. Count how many share it.
+3. Separate the symptom from the cause. A wrong photo on one order can mean two products share a SKU across the whole catalog.
+
+## Fix the cause
+
+1. Write a failing test for the root cause, not only for the named order.
+2. Change the code so the same bug cannot happen on the next order, sync, or catalog pull.
+3. Repair already-wrong records of that same class when the code fix alone leaves old rows broken. Stay inside the tenant. Do not touch unrelated data.
+4. Verify the named record and at least one other record with the same cause.
+
+## Do not stop early
+
+- Bad: change the photo on `71871-LEH` only, while `LEH-Ban1` and `LEH-BAN1` still share one master.
+- Good: stop two products with the same SKU from sharing a master, split the old merged listings, and confirm another Gaji order shows its own photo and barcode.
+
+A fix is done only when the main reason is gone for every record that hit the same bug.

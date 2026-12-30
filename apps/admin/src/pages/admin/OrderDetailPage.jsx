@@ -427,7 +427,7 @@ export default function OrderDetailPage() {
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      setTabStatus(labelWin, labelWithInvoice ? 'Building OMSKing label + invoice…' : 'Building OMSKing label…');
+      setTabStatus(labelWin, labelWithInvoice ? 'Fetching Myntra label + invoice…' : 'Fetching Myntra label…');
       await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: labelWithInvoice });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
@@ -1018,7 +1018,7 @@ export default function OrderDetailPage() {
       {myntraOrder && (
         <div role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
           <span className="font-medium">Print Label</span>
-          {' '}packs on Myntra (ready-to-dispatch) if needed, then prints OMSKing Label + Invoice together as two 4×6 pages (same packing-slip design as Shopify)
+          {' '}packs on Myntra (ready-to-dispatch) if needed, then prints the Myntra label and, when included, the Myntra invoice
           {order.awb ? ` · AWB ${order.awb}` : ''}.
         </div>
       )}
@@ -1027,7 +1027,7 @@ export default function OrderDetailPage() {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">Include tax invoice</p>
             <p className="text-xs text-muted-foreground sm:text-sm">
-              On = Label + Invoice combined print (4×6). Off = packing slip only.
+              On = Myntra label + Myntra invoice. Off = Myntra label only.
             </p>
           </div>
           <button

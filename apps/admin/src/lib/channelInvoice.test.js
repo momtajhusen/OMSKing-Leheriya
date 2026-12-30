@@ -10,10 +10,14 @@ test('Amazon and Myntra API orders get their tax invoice from the channel; Shopi
   assert.equal(channelIssuesInvoice({ channel: 'Shopify', source: 'channel_api' }), false);
 });
 
-test('the GST page opens OMSKing Label+Invoice for Myntra; Orders hides OMS invoice for channel-invoiced orders', () => {
+test('the GST page opens the Myntra portal invoice; Orders hides OMS invoice for channel-invoiced orders', () => {
   const gst = fs.readFileSync(new URL('../pages/admin/GstInvoicePage.jsx', import.meta.url), 'utf8');
   const orders = fs.readFileSync(new URL('../pages/admin/OrdersPage.jsx', import.meta.url), 'utf8');
   assert.match(gst, /isMyntraChannel\(order\) \? packetIdOf\(order\) : !channelIssuesInvoice\(order\)/);
-  assert.match(gst, /openMyntraLabelAndInvoice\(order, \{ withInvoice: true \}\)/);
+  assert.match(gst, /openMyntraDocument\(order, 'invoice'/);
+  assert.doesNotMatch(gst, /openMyntraLabelAndInvoice/);
+  assert.doesNotMatch(gst, /OMSKing Label \+ Invoice/);
+  assert.doesNotMatch(gst, /OMSKing&apos;s 4×6/);
+  assert.match(gst, /Myntra invoices open from the Myntra portal/);
   assert.match(orders, /can\(PERMISSIONS\.FINANCE_VIEW\) && !channelIssuesInvoice\(order\)/);
 });

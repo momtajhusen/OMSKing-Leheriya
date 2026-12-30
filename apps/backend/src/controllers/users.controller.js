@@ -15,6 +15,7 @@ const { sessionTenantId, assertSameTenant } = require('../lib/tenantAccess');
 const { sendMail, mailboxOf } = require('../lib/mailer');
 const { accountCreatedEmail } = require('../lib/mailTemplates');
 const { recordFromReq } = require('../services/auditLog.service');
+const { ensureStaffRole } = require('../services/permissionRollout.service');
 
 function userSnap(row) {
   return {
@@ -83,6 +84,7 @@ async function createUser(req, res) {
   const { name, email, role, password } = req.body;
   const tenantId = sessionTenantId(req);
   if (!tenantId) throw new HttpError(400, 'No tenant on this session');
+  if (role === 'staff') await ensureStaffRole(tenantId);
   const roleDoc = await Role.findOne({ tenantId, code: role }).setOptions({ skipTenantFilter: true });
   if (!roleDoc) throw new HttpError(400, 'Unknown role');
   if (roleDoc.code === 'platform_admin' && req.user.role !== 'platform_admin') {
@@ -138,6 +140,7 @@ async function updateUser(req, res) {
   const before = userSnap(mapUser(user));
   let roleChanged = false;
   if (req.body.role) {
+    if (req.body.role === 'staff') await ensureStaffRole(user.tenantId);
     const roleDoc = await Role.findOne({ tenantId: user.tenantId, code: req.body.role }).setOptions({ skipTenantFilter: true });
     if (!roleDoc) throw new HttpError(400, 'Unknown role');
     if (roleDoc.code === 'platform_admin' && req.user.role !== 'platform_admin') {

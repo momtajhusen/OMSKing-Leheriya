@@ -1,5 +1,4 @@
 import api from './api';
-import { openPrintHtml } from './orderPrint';
 
 export function isMyntraChannel(order) {
   return order?.channel === 'Myntra' && ['channel_api', 'channel_push'].includes(order?.source);
@@ -160,46 +159,25 @@ export async function openMyntraDocument(order, type, opts = {}) {
 }
 
 /**
- * Print Label: OMSKing 4×6 packing slip + compact tax invoice in one print job
- * (same design as Shopify Label+Invoice / reference PDF). Myntra still owns the AWB;
- * OMSKing does not book Delhivery.
+ * Print Label: Myntra's own shipping-label PDF, plus Myntra's own tax invoice when asked.
+ * OMSKing does not redraw the label or the invoice (Myntra GSTIN is not the shop GSTIN).
  */
 export async function openMyntraLabelAndInvoice(order, opts = {}) {
   if (String(order?.channel || '') !== 'Myntra') {
     throw new Error('Myntra documents are only for Myntra orders.');
   }
-  const orderId = order.id || order.orderNo;
-  if (!orderId) throw new Error('Order id is missing for the Myntra label.');
   const packetId = packetIdOf(order);
-  const tabKey = packetId || String(orderId).replace(/[^\w.-]+/g, '-');
+  if (!packetId) throw new Error('Myntra has not created a packet for this order yet');
   const withInvoice = opts.withInvoice !== false;
-  const win = opts.window || openBlankTab(`omsking-myntra-label-invoice-${tabKey}`, {
-    loadingText: withInvoice ? 'Building OMSKing label + invoice…' : 'Building OMSKing label…',
-  });
-  setTabStatus(win, withInvoice ? 'Building OMSKing label + invoice…' : 'Building OMSKing label…');
+  const loadingText = withInvoice ? 'Fetching Myntra label + invoice…' : 'Fetching Myntra label…';
+  const win = opts.window || openBlankTab(`omsking-myntra-label-invoice-${packetId}`, { loadingText });
+  setTabStatus(win, loadingText);
   try {
-    const { data } = await api.post(`/orders/${encodeURIComponent(orderId)}/label-invoice`, { withInvoice });
-    const html = data?.data?.labelHtml;
-    if (!html) throw new Error(data?.message || 'Label + Invoice HTML was empty');
-    const target = (win && !win.closed) ? win : null;
-    if (target) {
-      // Reuse the click-gesture tab (same as openPrintHtml, but keep the handle).
-      const withPrint = /<\/body>/i.test(html)
-        ? html.replace(/<\/body>/i, `<script>
-(function () {
-  function go() { try { window.focus(); window.print(); } catch (e) {} }
-  if (document.readyState === 'complete') setTimeout(go, 50);
-  else window.addEventListener('load', function () { setTimeout(go, 50); });
-})();
-</script></body>`)
-        : html;
-      target.document.open();
-      target.document.write(withPrint);
-      target.document.close();
-      return data.data;
-    }
-    openPrintHtml(html);
-    return data.data;
+    const { data } = await api.get(`/integrations/myntra/packets/${encodeURIComponent(packetId)}/print-pack`, {
+      params: { withInvoice: withInvoice ? '1' : '0' },
+      responseType: 'blob',
+    });
+    await openPdfBlob(data, `myntra-print-${packetId}`, win, { print: true });
   } catch (err) {
     if (win && !win.closed) win.close();
     throw new Error(await blobErrorMessage(err, 'Could not open the Myntra label + invoice'));

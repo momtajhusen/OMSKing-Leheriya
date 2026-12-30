@@ -15,6 +15,7 @@ router.post('/myntra/push-token', ...gate, asyncHandler(myntra.rotatePushToken))
 router.post('/myntra/orders/pull', ...gate, asyncHandler(myntra.pullOrders));
 router.get('/myntra/inventory', ...gate, asyncHandler(myntra.stock));
 router.post('/myntra/inventory', ...gate, asyncHandler(myntra.pushStock));
+router.get('/myntra/packets/:packetId/print-pack', ...ordersGate, asyncHandler(myntra.packetPrintPack));
 router.get('/myntra/packets/:packetId/:type', ...ordersGate, asyncHandler(myntra.packetDocument));
 
 // Myntra PPMP outbound calls ("seller domain" = <public host>/api/v1/integrations/myntra).

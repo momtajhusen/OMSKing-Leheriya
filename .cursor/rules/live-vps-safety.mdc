@@ -1,0 +1,35 @@
+---
+description: Keep the live Leheriya VPS usable while diagnosing or deploying
+alwaysApply: true
+---
+
+# Live VPS safety
+
+The live client is using OMS on the VPS. Any VPS access must leave the site usable. A check that slows, locks, or restarts Mongo, the API, or the server is a failure even if the diagnosis is correct.
+
+## Before touching the VPS
+
+1. Prefer local code, local Mongo, and mocks. Open the VPS only when the question cannot be answered locally.
+2. Never restart, stop, or reload `mongod`, `omsking-backend`, nginx, PM2, or the machine unless the user explicitly asks.
+3. Never run a repair, migration, catalog split, index build, or data write on live Mongo unless the user explicitly asks.
+4. Never book a courier, fulfil Shopify, or call another live write API while checking.
+
+## Safe checks only
+
+1. Use short, read-only commands: health URL, `systemctl is-active`, one `tail` of a log, one indexed `findOne` or `count`.
+2. Do not scan the full `mongod.log`, dump a collection, or run an unindexed query across orders, mappings, or products.
+3. Do not open a second Mongo shell or a long Node script while the live API is serving. If Mongo is starting or recovering, wait and report. Do not restart it to hurry it.
+4. If a command is still running after a few seconds and the live site is in use, stop that command. Do not start a heavier replacement.
+
+## If the live site breaks during your work
+
+1. Stop your own VPS commands immediately.
+2. Check health and whether Mongo is listening. Do not restart services unless the user asks.
+3. Tell the user the live site was affected and what you stopped.
+
+## Examples
+
+- Bad: `grep` the whole Mongo log, or loop queries over every order, while the client has Orders open.
+- Bad: restart `mongod` because a connection was refused during recovery.
+- Good: `curl` the health URL, then one `findOne` for the order the user named.
+- Good: if Mongo is not listening, say so and wait. Leave the live process alone.

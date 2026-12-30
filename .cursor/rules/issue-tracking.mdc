@@ -1,0 +1,31 @@
+---
+description: ISSUE-LOG padhe bina koi fix start mat karo; recurring issue par deep root cause likho
+alwaysApply: true
+---
+
+# Issue tracking
+
+Yeh rule mandatory hai. User kisi bhi problem ya issue ko fix karne ko kahe — API, frontend, admin, print label, database, deploy, images, mappings, auth, orders, ya system ka koi aur hissa — to agent fix tab tak start nahi karega jab tak `ISSUE-LOG.md` padh na li ho. Yeh hard precondition hai.
+
+## Workflow — isi order mein
+
+1. **Read log.** `/Users/momtajhusen/Desktop/OMSKing/ISSUE-LOG.md` padho. File na ho to header ke saath banao. Log padhe bina code, data, ya config mat badlo.
+2. **Classify.** Batao issue new hai, recurring hai, ya variation. Purane occurrence se fark likho: area, symptom, aur pehle wala fix complete tha ya partial.
+3. **Deep-investigate if recurring.** Same ya similar issue 2nd time ya uske baad aaye to sirf purana patch mat lagao. Pehle yeh nikalo ki issue kyun wapas aaya: incomplete fix, side effect, race condition, missing edge case, ya aur wajah. Previous fix ke affected records aur naye records dono check karo.
+4. **Fix.** Root cause hatao. Recurrence count 2 ya zyada ho to structural fix lagao, sirf symptom patch nahi.
+5. **Append log.** Kaam khatam karne se pehle `ISSUE-LOG.md` mein nayi entry append karo. Purani entry mat mitao. Entry ke bina fix complete mat maano.
+
+## Log entry — yeh fields required hain
+
+- Date
+- Area / component
+- Symptom
+- Root cause
+- Files changed
+- Affected orders / SKUs / entities — order se related na ho to `N/A`
+- Recurrence count
+- Previous-fix completeness: `complete`, `partial`, ya `none`
+- Difference from prior occurrence — recurring ho to zaroori, warna `N/A`
+- Flag: count 2 ya zyada ho to `RECURRING`
+
+Count 2 ya zyada ho to log mein explicitly likho ki previous fix kyun fail hua, aur structural fix kya hai.

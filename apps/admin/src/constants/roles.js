@@ -7,6 +7,7 @@ export const ROLES = Object.freeze({
   ACCOUNTS: 'accounts',
   CATALOG_MANAGER: 'catalog_manager',
   CUSTOMER_SUPPORT: 'customer_support',
+  STAFF: 'staff',
   VENDOR: 'vendor',
 });
 
@@ -19,6 +20,7 @@ export const ROLE_LABELS = Object.freeze({
   [ROLES.ACCOUNTS]: 'Accounts',
   [ROLES.CATALOG_MANAGER]: 'Catalog Manager',
   [ROLES.CUSTOMER_SUPPORT]: 'Customer Support',
+  [ROLES.STAFF]: 'Staff',
   [ROLES.VENDOR]: 'Vendor',
 });
 
@@ -31,6 +33,7 @@ export const TENANT_STAFF_ROLES = [
   ROLES.ACCOUNTS,
   ROLES.CATALOG_MANAGER,
   ROLES.CUSTOMER_SUPPORT,
+  ROLES.STAFF,
 ];
 
 export const MERCHANT_ASSIGNABLE_ROLES = [
@@ -40,6 +43,7 @@ export const MERCHANT_ASSIGNABLE_ROLES = [
   ROLES.ACCOUNTS,
   ROLES.CATALOG_MANAGER,
   ROLES.CUSTOMER_SUPPORT,
+  ROLES.STAFF,
   ROLES.VENDOR,
 ];
 
@@ -50,6 +54,7 @@ export function homePathForRole(role) {
   if (role === ROLES.ACCOUNTS) return '/payment-reconciliation';
   if (role === ROLES.CATALOG_MANAGER) return '/products';
   if (role === ROLES.CUSTOMER_SUPPORT) return '/orders';
+  if (role === ROLES.STAFF) return '/orders';
   return '/dashboard';
 }
 

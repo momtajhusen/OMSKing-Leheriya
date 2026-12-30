@@ -143,6 +143,10 @@ export default function UsersRolesPage() {
       toast.error('Vendor cannot manage users or reconcile finance');
       return;
     }
+    if (role.code === ROLES.STAFF && ['dashboard.view', 'settings.manage', 'users.manage'].includes(key) && !role.permissions.includes(key)) {
+      toast.error('Staff cannot open Dashboard, setup or admin screens');
+      return;
+    }
     const next = role.permissions.includes(key)
       ? role.permissions.filter((p) => p !== key)
       : [...role.permissions, key];
@@ -201,7 +205,7 @@ export default function UsersRolesPage() {
         <Card>
           <CardHeader>
             <CardTitle>Tenant users</CardTitle>
-            <CardDescription>Merchant Super Admin, Operations, Warehouse, Accounts, Catalog, Support, Vendor.</CardDescription>
+            <CardDescription>Merchant Super Admin, Operations, Warehouse, Accounts, Catalog, Support, Staff, Vendor.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="mb-4 relative">
@@ -310,7 +314,7 @@ export default function UsersRolesPage() {
                             type="button"
                             className="mx-auto block rounded p-1 hover:bg-muted disabled:opacity-40"
                             title={canUsers ? 'Click to grant or revoke' : 'View only'}
-                            disabled={!canUsers || (code === ROLES.SUPER_ADMIN && perm.key === 'users.manage') || (code === ROLES.VENDOR && (perm.key === 'users.manage' || perm.key === 'finance.reconcile'))}
+                            disabled={!canUsers || (code === ROLES.SUPER_ADMIN && perm.key === 'users.manage') || (code === ROLES.VENDOR && (perm.key === 'users.manage' || perm.key === 'finance.reconcile')) || (code === ROLES.STAFF && ['dashboard.view', 'settings.manage', 'users.manage'].includes(perm.key))}
                             onClick={() => role && togglePerm(role, perm.key)}
                           >
                             {hasPermission(granted, perm.key)
@@ -336,6 +340,7 @@ export default function UsersRolesPage() {
               <p><strong>Accounts</strong> — payments, reconciliation, finance.</p>
               <p><strong>Catalog Manager</strong> — products, SKUs, mappings.</p>
               <p><strong>Customer Support</strong> — orders, customers, returns.</p>
+              <p><strong>Staff</strong> — orders, packing and shipping. No Dashboard, setup or admin screens.</p>
               <p><strong>Vendor</strong> — assigned vendor orders and dispatch only. Server must filter by assignedVendorIds.</p>
             </CardContent>
           </Card>
@@ -374,7 +379,8 @@ export default function UsersRolesPage() {
         {roleEdit && (
           <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
             {PERMISSION_CATALOG.map((perm) => {
-              const locked = roleEdit.code === ROLES.SUPER_ADMIN && perm.key === 'users.manage';
+              const locked = (roleEdit.code === ROLES.SUPER_ADMIN && perm.key === 'users.manage')
+                || (roleEdit.code === ROLES.STAFF && ['dashboard.view', 'settings.manage', 'users.manage'].includes(perm.key));
               const checked = rolePerms.includes(perm.key);
               return (
                 <label key={perm.key} className="flex items-start gap-3 rounded-md border px-3 py-2 text-sm">

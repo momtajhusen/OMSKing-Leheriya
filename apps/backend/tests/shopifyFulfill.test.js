@@ -256,8 +256,10 @@ test('Generate Label & Invoice retries Shopify fulfill when AWB already exists',
   const fn = src.slice(src.indexOf('async function generateLabelInvoice'), src.indexOf('async function cancelLabel'));
   assert.match(fn, /syncShopifyFulfillment/);
   assert.match(fn, /Cancel the label first|assertCourierMatchesBooked|courier/i);
-  // Myntra uses the same 4×6 Label+Invoice HTML (no Delhivery booking).
+  // Myntra labels and invoices come from the Myntra portal, not OMSKing HTML.
   assert.match(fn, /order\.channel === 'Myntra'/);
+  assert.match(fn, /Myntra portal/);
+  assert.doesNotMatch(fn, /order\.awb = awb/);
   assert.match(fn, /labelInvoiceHtml/);
   assert.match(fn, /withInvoice/);
 });

@@ -56,14 +56,15 @@ test('Myntra label PDF navigates the click tab to the blob then prints — not a
   assert.match(lib, /target\.print\(\)/);
 });
 
-test('Myntra Print Label builds OMSKing 4×6 label + invoice (same design as Shopify) and auto-prints', () => {
-  assert.match(lib, /async function openMyntraLabelAndInvoice/);
-  assert.match(lib, /\/orders\/\$\{encodeURIComponent\(orderId\)\}\/label-invoice/);
-  assert.match(lib, /withInvoice/);
-  assert.match(lib, /Building OMSKing label \+ invoice/);
-  assert.match(lib, /labelHtml/);
-  assert.match(lib, /window\.print\(\)/);
-  assert.match(lib, /openPrintHtml/);
+test('Myntra Print Label opens the portal label and portal invoice, never OMSKing label HTML', () => {
+  const fn = lib.slice(lib.indexOf('export async function openMyntraLabelAndInvoice'), lib.indexOf('export async function openAmazonLabel'));
+  assert.match(fn, /\/integrations\/myntra\/packets\/\$\{encodeURIComponent\(packetId\)\}\/print-pack/);
+  assert.match(fn, /Fetching Myntra label/);
+  assert.match(fn, /openPdfBlob/);
+  assert.doesNotMatch(fn, /\/label-invoice/);
+  assert.doesNotMatch(fn, /Building OMSKing/);
+  assert.doesNotMatch(fn, /labelHtml/);
+  assert.doesNotMatch(lib, /openPrintHtml/);
 });
 
 test('Amazon label path rejects Myntra and accepts Easy Ship / Amazon Shipping / Blue Dart / Maruti', () => {

@@ -65,9 +65,10 @@ test('merchant super admin can open /dashboard and /users-roles', () => {
 
 test('Dashboard Access is its own option, and staff without it land on Orders', () => {
   assert.equal(PERMISSION_CATALOG.some((item) => item.key === 'dashboard.view'), true);
-  for (const role of TENANT_STAFF_ROLES) {
+  for (const role of TENANT_STAFF_ROLES.filter((code) => code !== 'staff')) {
     assert.equal(ROLE_PERMISSIONS[role].includes('dashboard.view'), true, role);
   }
+  assert.equal(ROLE_PERMISSIONS.staff.includes('dashboard.view'), false);
   assert.equal(ROLE_PERMISSIONS.vendor.includes('dashboard.view'), false);
 
   const ops = ROLE_PERMISSIONS.operations.filter((key) => key !== 'dashboard.view');
@@ -92,6 +93,31 @@ test('Dashboard Access is its own option, and staff without it land on Orders', 
   assert.equal(homePathFor('super_admin', owner), '/orders');
   assert.equal(homePathFor('warehouse', ['inventory.view']), '/inventory');
   assert.equal(homePathFor('vendor', ROLE_PERMISSIONS.vendor), '/vendor/orders');
+  assert.equal(homePathFor('staff', ROLE_PERMISSIONS.staff), '/orders');
+});
+
+test('Staff cannot open Dashboard or the setup and admin screens', () => {
+  const staff = ROLE_PERMISSIONS.staff;
+  for (const key of ['dashboard.view', 'settings.manage', 'users.manage']) {
+    assert.equal(staff.includes(key), false, key);
+  }
+  for (const pathname of ['/dashboard', '/channels', '/integrations', '/webhooks', '/notifications', '/subscription', '/settings', '/users-roles', '/audit-logs', '/authentication', '/ui/showcase', '/setup']) {
+    const decision = accessDecision({
+      isAuthenticated: true,
+      role: 'staff',
+      pathname,
+      permissions: staff,
+      requiredRoles: TENANT_STAFF_ROLES,
+    });
+    assert.equal(decision.redirectTo, '/orders', pathname);
+  }
+  assert.equal(accessDecision({
+    isAuthenticated: true,
+    role: 'staff',
+    pathname: '/orders',
+    permissions: staff,
+    requiredRoles: TENANT_STAFF_ROLES,
+  }).redirectTo, null);
 });
 
 test('Order editing and Change mode of payment are their own Access options, owner only by default', () => {

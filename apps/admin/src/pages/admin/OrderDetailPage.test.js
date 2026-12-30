@@ -323,7 +323,10 @@ test('a Myntra order shows one Print Label button for RTD + packet PDF, not Delh
   assert.match(page, /printMyntraLabel/);
   assert.match(page, /Print Label/);
   assert.match(page, /shipOnMarketplace/);
-  assert.match(page, /packs on Myntra \(ready-to-dispatch\) if needed, then prints OMSKing Label \+ Invoice together as two 4×6 pages/);
+  assert.match(page, /prints the Myntra label/);
+  assert.doesNotMatch(page, /prints OMSKing Label/);
+  assert.match(page, /Fetching Myntra label/);
+  assert.doesNotMatch(page, /Building OMSKing label/);
   assert.match(page, /aria-label="Include tax invoice"/);
   assert.match(page, /useState\(true\)/);
   assert.match(page, /role="switch"/);

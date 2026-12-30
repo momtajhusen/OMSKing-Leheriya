@@ -113,12 +113,24 @@ test('Orders soft refresh is only for list reload — Syncing does not cover the
   assert.doesNotMatch(page, /SoftRefresh show=\{refreshing \|\| syncing\}/);
 });
 
+test('order search waits after typing and does not replace the page with a full loader', () => {
+  const debounce = page.slice(page.indexOf('const [searchQuery'), page.indexOf('const loadOrders'));
+  assert.match(debounce, /setTimeout\(\(\) => \{/);
+  assert.match(debounce, /\}, 400\)/);
+  assert.match(page, /searchSoftRef\.current = true/);
+  assert.match(page, /loadOrders\(page, search \? \{ soft: true, search: true \} : undefined\)/);
+  assert.match(page, /aria-label="Searching orders"/);
+  const loader = page.slice(page.indexOf('<SoftRefresh'), page.indexOf('<Card>'));
+  assert.match(loader, /loading && orderList\.length === 0/);
+  assert.doesNotMatch(loader, /searching/);
+});
+
 test('channel and status filter hard-load so stale Shopify rows do not linger on Myntra', () => {
   const load = page.slice(page.indexOf('const loadOrders'), page.indexOf('Background channel pull'));
   assert.match(load, /const useSoft = soft === true/);
   assert.match(load, /setOrderList\(\[\]\)/);
   assert.doesNotMatch(load, /soft: orderList\.length > 0/);
-  assert.match(load, /loadOrders\(page\);/);
+  assert.match(load, /loadOrders\(page, search \? \{ soft: true, search: true \} : undefined\);/);
   assert.match(page, /await loadOrders\(page, \{ soft: true \}\)/);
 });
 
@@ -161,6 +173,8 @@ test('list Myntra Print Label generates via RTD then prints — no courier dialo
   assert.match(page, /openBlankTab\(/);
   assert.match(page, /shipOnMarketplace/);
   assert.match(page, /openMyntraLabelAndInvoice\(snap, \{ window: labelWin, withInvoice: true \}\)/);
+  assert.match(page, /Fetching Myntra label \+ invoice/);
+  assert.doesNotMatch(page, /Building OMSKing label/);
   assert.match(page, /isMyntraChannel\(order\)/);
   assert.match(page, /!isChannelManaged\(order\)/);
 });

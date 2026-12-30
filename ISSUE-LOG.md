@@ -1,0 +1,157 @@
+# ISSUE-LOG
+
+OMSKing issue history. Issues kisi bhi area ke ho sakte hain: API, frontend, admin panel, print labels, database, deploy, images, mappings, auth, orders. Fix se pehle yeh file padho. Har fix ke baad nayi entry yahan append karo. Purani entry mat hatao.
+
+Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badhao, aur pehle yeh nikalo ki issue kyun wapas aaya.
+
+## 2026-12-30 — Shared SKU ne do products ko ek master par mila diya
+
+- Date: 2026-12-30
+- Area / component: catalog mappings, master SKU, order images, barcodes
+- Symptom: Order par galat product photo aur barcode. `71871-LEH` par Premium Gaji `LEH-Ban1` ki jagah Banarasi hanger photo aur barcode `40008797` dikh raha tha.
+- Root cause: Shopify SKU `LEH-Ban1` aur `LEH-BAN1` case-insensitive match karke ek hi master SKU par merge ho gaye. Order us shared master ki photo aur barcode utha raha tha.
+- Files changed: `apps/backend/src/services/catalogMapping.service.js`, `apps/backend/src/lib/catalogImages.js`, `apps/backend/src/controllers/orders.controller.js`, `apps/backend/src/services/orderReserve.service.js`, `apps/backend/src/lib/orderDto.js`, `apps/backend/src/models/Order.js`, `apps/backend/tests/sharedSkuProducts.test.js`
+- Recurrence count: 1
+- Previous fix: none
+- Flag: first occurrence
+- Affected records: order `71871-LEH`; SKUs `LEH-Ban1`, `LEH-BAN1`; local catalog mein 60 case-insensitive Shopify SKU clashes aur 13 orders. Gaji barcode `11021405`, Banarasi barcode `40008797`.
+- Fix applied: Same channel par alag product ka same SKU ab alag master leta hai. Pehle se merged listings split hoti hain, jaise `LEH-BAN1-2`. Order line title match karke sahi master, photo, aur barcode rakhti hai. Live deploy ho chuka hai.
+- Match: new issue.
+
+## 2026-12-30 — LEH-KDC-1 par black cotton-silk photo
+
+- Date: 2026-12-30
+- Area / component: order images, catalog image paint, Shopify/Amazon mappings
+- Symptom: Kuch orders par product photo galat. Screenshot wale order par `LEH-KDC-1` ki jagah black cotton-silk suit dikh raha tha. Sahi photo pink Kota Doria hai. Isi screenshot par `LEH-KDC-10` ki photo pehle se sahi thi.
+- Root cause: `LEH-KDC-1` Shopify aur Amazon dono par hai, aur dono ki photo alag hai. Paint logic ne is SKU ko ambiguous maan liya aur product title se photo uthayi. Saved product photo `premium-handloom-cotton-silk-suit-black` thi, SKU ki Shopify photo `...kota-doria...462116.jpg` thi.
+- Files changed: `apps/backend/src/lib/catalogImages.js`, `apps/backend/tests/orderChannelPhotos.test.js`
+- Recurrence count: 1
+- Previous fix: partial. Shared-SKU fix ne alag products ka master alag kiya, lekin channel photo clash aur galat product-title photo band nahi ki.
+- Flag: first occurrence of this channel-photo cause
+- Affected records: screenshot order (order number crop mein nahi tha); SKU `LEH-KDC-1`, barcode `38359901`; local check order `67664-LEH`. Same title: `Leheriya Exclusive Premium Quality Kota Doria Block Printed Salwar Suit`. Local catalog mein 1029 SKUs par Shopify/Amazon photo clash, 1483 order lines.
+- Fix applied: Same master par channel photo alag ho to SKU ambiguous nahi maana jata. Order line apni Shopify SKU photo rakhti hai. Product-level galat photo title lookup se order par nahi aati. Local verified; live deploy nahi hua.
+- Match: variation of the shared-SKU photo issue. Pehle do alag products ek SKU/master share kar rahe the. Is baar SKU aur barcode sahi the, lekin Amazon photo aur galat saved product photo ki wajah se order title wali photo dikha raha tha.
+
+## 2026-12-30 — 71958-LEH / LEHLC56 par bandhej dupatta photo
+
+- Date: 2026-12-30
+- Area / component: order images, catalog image paint, Shopify/Amazon mappings
+- Symptom: Order `71958-LEH` par `LEHLC56` ki photo galat. Lucknow Chikankari suit ki jagah pink/yellow/green bandhej dupatta dikh raha tha.
+- Root cause: Wahi channel-photo clash. `LEHLC56` Shopify aur Amazon par alag photo ke saath mapped hai, isliye SKU ambiguous ban gaya. Title lookup ne product ki saved photo `pure-modal-silk-bandhej-dupatta-3379524.jpg` dikha di. Sahi Shopify photo red chikankari suit `...dupatta-873643.jpg` hai.
+- Files changed: `apps/backend/src/lib/catalogImages.js`, `apps/backend/tests/orderChannelPhotos.test.js`
+- Recurrence count: 1
+- Previous fix: partial. Shared-SKU fix ke baad bhi yeh alag image path khula reh gaya.
+- Flag: first occurrence of this channel-photo cause
+- Affected records: `71958-LEH`, OMS ref `SHP-19361148403805`; SKU `LEHLC56`, barcode `54389597`; product `3 pc Lucknow Chikankari Hand Embroidery Chiffon Georgette Unstitched Salwar Suit with Georgette Dupatta`. Local same-SKU order `SHP-7700002930781`.
+- Fix applied: Same `catalogImages.js` fix. Ambiguous tab hi jab ek SKU ek se zyada master par ho. `LEHLC56` ab apni Shopify listing photo dikhata hai. Local verified; live deploy nahi hua.
+- Match: same issue as `LEH-KDC-1`, same din, same root cause. Fark sirf SKU, product, aur galat photo ka hai: wahan black cotton-silk, yahan bandhej dupatta. Dono mein barcode sahi tha, photo galat.
+
+## 2026-12-30 — Orders search har keystroke par full-page loading
+
+- Date: 2026-12-30
+- Area / component: admin orders list search
+- Symptom: Orders search input mein type ya tap karte hi loading state aa jata tha. Search laggy aur broken lagta tha.
+- Root cause: Search 300ms debounce ke baad `query` badalta tha, lekin `loadOrders` hard-load karta tha: list clear aur `Loading orders...` poora page replace. Search box unmount ho jata tha, isliye har pause par focus toot jata tha.
+- Files changed: `apps/admin/src/pages/admin/OrdersPage.jsx`, `apps/admin/src/pages/admin/OrdersPage.test.js`
+- Affected orders / SKUs / entities: N/A — orders list search, koi ek order nahi
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Flag: first occurrence
+- Fix applied: Search 400ms debounce ke baad soft reload karta hai. Purani rows screen par rehti hain. Search box ke andar chhota spinner dikhta hai. Filter aur channel click pehle jaise hard-load karte hain. Local verified; live deploy nahi hua.
+- Match: new issue. Log mein pehle koi search-loading entry nahi thi. Photo issues se alag area aur alag symptom hai.
+
+## 2026-12-30 — Live OMSKing API 502, backend stopped
+
+- Date: 2026-12-30
+- Area / component: live VPS, PM2, OMSKing API
+- Symptom: Admin page 200 de raha tha, lekin API `https://omskingapi.codersalpha.com/api/v1/health` 502 Bad Gateway de raha tha. Local port 5005 band tha.
+- Root cause: `omsking-backend` PM2 mein stopped tha. PM2 log ke mutabik 2026-12-30 08:08:34 UTC par process ko SIGINT se stop kiya gaya, crash nahi. Mongo aur nginx active the.
+- Files changed: none
+- Affected orders / SKUs / entities: N/A — poori live API
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Flag: first occurrence
+- Fix applied: Sirf `omsking-backend` start kiya. Health `running`, Mongo `connected`. Public API 200. Baaki stopped apps, Mongo, aur nginx nahi chhede.
+- Match: new issue. Photo aur search issues se alag. API process band tha.
+
+## 2026-12-30 — Live API 502 dobara, backend start ke 23 second baad stop
+
+- Date: 2026-12-30
+- Area / component: live VPS, PM2, OMSKing API, admin Orders page
+- Symptom: Orders page par Network Error aur No orders found. Counts 7245 dikh rahe the, list khali thi. Public health phir 502.
+- Root cause: Pehla start process ko online le aaya, lekin PM2 log ke mutabik 08:20:47 UTC par `omsking-backend` ko phir SIGINT se stop kiya gaya. Crash nahi. Root console `pts/0` 08:02 UTC se khula tha. Stop command kisne chalayi, yeh log mein naam ke saath nahi mila. Sirf start karna isliye kaafi nahi tha.
+- Files changed: none
+- Affected orders / SKUs / entities: N/A — live Orders page aur API
+- Recurrence count: 2
+- Previous-fix completeness: partial. Pehla start API ko wapas laya, lekin 23 second baad process phir stop ho gaya.
+- Difference from prior occurrence: Pehli baar process pehle se stopped mila. Is baar start ke baad dobara stop hua, aur admin par Network Error ke saath purane counts dikhe.
+- Flag: RECURRING
+- Why previous fix failed: Start ne sirf us waqt process chalu kiya. Uske baad kisi ne `pm2 stop` jaisa SIGINT bheja, isliye API phir band ho gayi.
+- Structural fix: Process ko start karke 35 second tak dekha. Is baar woh online raha. Agar phir stop ho, root console ya jo `pm2 stop omsking-backend` chala raha hai use rokna hoga. App crash fix nahi hai.
+- Fix applied: `omsking-backend` dubara start kiya. 39 second baad bhi online, local health 200. Public health check ke baad confirm.
+- Match: recurring. Wahi band API, lekin is baar start ke turant baad dobara stop.
+
+## 2026-12-30 — Live API 502 teesri baar, process PM2 se delete
+
+- Date: 2026-12-30
+- Area / component: live VPS, PM2, OMSKing API
+- Symptom: Public health phir 502. Local port 5005 band.
+- Root cause: 08:40:40 UTC par `omsking-backend` ko SIGINT se stop kiya gaya. Uske baad process PM2 list se hat gaya, isliye `pm2 start omsking-backend` ne "Script not found" diya. Root console `pts/0` 08:38 UTC par dubara login hua, stop 2 minute baad hua. Crash nahi.
+- Files changed: none
+- Affected orders / SKUs / entities: N/A — poori live API
+- Recurrence count: 3
+- Previous-fix completeness: partial. Start process ko wapas laya, lekin baad mein stop aur phir PM2 se delete ho gaya.
+- Difference from prior occurrence: Pehle process stopped list mein rehta tha. Is baar process PM2 se hi gayab tha.
+- Flag: RECURRING
+- Why previous fix failed: Sirf start karna us process ko wapas nahi lata jo PM2 list se delete ho chuka ho. Aur start ke baad bhi koi process ko stop kar raha hai.
+- Structural fix: Backend ko usi path se dubara PM2 mein start kiya: `apps/backend/src/server.js`, naam `omsking-backend`, phir `pm2 save`. Jab tak server par koi `pm2 stop` ya delete chala raha hai, yeh phir gir sakta hai.
+- Fix applied: Process restore kiya. Local health running, Mongo connected.
+- Match: recurring. Wahi 502, lekin is baar process delete ho chuka tha.
+
+## 2026-12-30 — Staff role ke paas Dashboard aur setup/admin menus
+
+- Date: 2026-12-30
+- Area / component: Users & Roles, role permissions, sidebar, route guard, settings APIs
+- Symptom: Shop staff ko Dashboard aur Setup/Admin screens nahi dikhne chahiye. Roles list mein Staff naam ka role hi nahi tha. Channels, Integrations, Webhooks, Notifications, Subscription, Settings, Users & Roles, Audit Logs, Authentication, UI Showcase aur Setup guide owner ke paas the, aur staff ke liye alag band role nahi tha.
+- Root cause: Tenant roles mein `staff` code seed nahi hota tha. Jo roles the, unme se Operations wagairah ke paas `dashboard.view` tha. Setup aur admin screens `settings.manage` aur `users.manage` se khulti hain. Naya company banate waqt bhi Staff role create nahi hota tha.
+- Files changed: `packages/shared/src/constants/roles.js`, `packages/shared/src/constants/permissions.js`, `apps/admin/src/constants/roles.js`, `apps/admin/src/constants/permissions.js`, `apps/admin/src/pages/admin/UsersRolesPage.jsx`, `apps/admin/src/lib/routeAccess.test.js`, `apps/backend/src/services/permissionRollout.service.js`, `apps/backend/src/controllers/roles.controller.js`, `apps/backend/src/controllers/users.controller.js`, `apps/backend/tests/staffRoleAccess.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: N/A — tenant roles aur user access
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Flag: first occurrence
+- Fix applied: Staff role add kiya. Default mein orders, packing, shipping, returns, inventory view aur customers view hain. Dashboard, settings aur users access nahi. Purani company par Roles khulte hi Staff role ban jata hai. Owner bhi Staff ko yeh teen access nahi de sakta. Staff login Orders par jata hai, aur seedha URL Orders par wapas bhejta hai. Local check kiya, deploy nahi.
+- Match: new issue.
+
+## 2026-12-30 — Users & Roles check mein platform tenant par Staff role
+
+- Date: 2026-12-30
+- Area / component: Users & Roles, Staff role backfill, platform tenant
+- Symptom: Users & Roles aur purane roles check karte waqt Leheriya aur Surat Silks ke roles theek the. Platform tenant `omsking-platform` par bhi Staff role ban gaya tha, jabki wahan merchant packing role nahi hona chahiye.
+- Root cause: Staff role backfill har tenant par chal raha tha. Platform tenant `kind: platform` hai, merchant nahi. Pichhla Staff fix sirf merchant company dekhta tha, platform tenant skip nahi karta tha.
+- Files changed: `apps/backend/src/services/permissionRollout.service.js`, `apps/backend/tests/staffRoleAccess.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: N/A — local platform tenant role `staff`
+- Recurrence count: 2
+- Previous-fix completeness: partial. Merchant Staff role ban gaya aur uske permissions sahi the, lekin backfill platform tenant par bhi Staff bana diya.
+- Difference from prior occurrence: Pehli baar Staff role merchant Users & Roles mein missing tha. Is baar Staff merchant par sahi tha, lekin platform tenant par galat ban gaya.
+- Flag: RECURRING
+- Why previous fix failed: `ensureStaffRoles` ne saare tenants par Staff role bana diya, platform tenant ko alag nahi kiya.
+- Structural fix: Staff role sirf merchant tenant par banta hai. Platform tenant par pada unused Staff role hata diya jata hai, agar kisi user ko woh role assign nahi hai.
+- Fix applied: Local API restart ke baad platform tenant par Staff role nahi raha. Leheriya aur Surat Silks par Staff role aur purane roles waise hi hain. Deploy nahi.
+- Match: recurring. Staff role kaam ka hissa, lekin is baar platform tenant par galat role.
+
+## 2026-12-30 — Myntra label aur invoice OMSKing format mein ban rahe the
+
+- Date: 2026-12-30
+- Area / component: Myntra Print Label, GST invoice, Amazon/Myntra label-invoice API
+- Symptom: Myntra Print Label OMSKing ka apna 4×6 label aur tax invoice bana raha tha. Myntra ka GSTIN alag hai (`07ACCPD9873C1ZP`), isliye shop invoice galat GST par ban sakti thi. Label bhi Myntra portal wala PDF nahi tha.
+- Root cause: `openMyntraLabelAndInvoice` `/orders/:id/label-invoice` call karta tha, aur backend Myntra ke liye Shopify jaisa HTML label + invoice banata tha. Portal PDF fetch pehle se maujood tha, lekin Print Label usko use nahi karta tha.
+- Files changed: `apps/admin/src/lib/channelOrders.js`, `apps/admin/src/pages/admin/OrdersPage.jsx`, `apps/admin/src/pages/admin/ShippingPage.jsx`, `apps/admin/src/pages/admin/OrderDetailPage.jsx`, `apps/admin/src/pages/admin/GstInvoicePage.jsx`, `apps/backend/src/controllers/orders.controller.js`, `apps/backend/src/controllers/myntra.controller.js`, `apps/backend/src/routes/v1/integrations.routes.js`, `apps/backend/src/lib/mergePdf.js`, `apps/backend/package.json`, `pnpm-lock.yaml`, `apps/backend/tests/myntraPortalDocuments.test.js`, `apps/backend/tests/shopifyFulfill.test.js`, `apps/admin/src/lib/channelOrders.test.js`, `apps/admin/src/lib/channelInvoice.test.js`, `apps/admin/src/pages/admin/OrdersPage.test.js`, `apps/admin/src/pages/admin/OrderDetailPage.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: Leheriya local Myntra orders 390, packet wale 364. Check kiye: `MYN-100326565624`, `MYN-100326691137`. Amazon Easy Ship label pehle se marketplace PDF hai.
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Fix applied: Print Label ab Myntra ka label PDF aur Myntra ka invoice PDF print karta hai. GST Invoice Myntra portal invoice kholta hai. `/label-invoice` Myntra aur Amazon dono par OMSKing label banana band karta hai. Local check kiya, live Myntra document download nahi kiya, deploy nahi.
+- Match: new issue.

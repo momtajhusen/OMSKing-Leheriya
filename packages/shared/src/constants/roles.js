@@ -7,6 +7,7 @@ const ROLES = Object.freeze({
   ACCOUNTS: 'accounts',
   CATALOG_MANAGER: 'catalog_manager',
   CUSTOMER_SUPPORT: 'customer_support',
+  STAFF: 'staff',
   VENDOR: 'vendor',
 });
 
@@ -20,6 +21,7 @@ const TENANT_STAFF_ROLES = [
   ROLES.ACCOUNTS,
   ROLES.CATALOG_MANAGER,
   ROLES.CUSTOMER_SUPPORT,
+  ROLES.STAFF,
 ];
 
 module.exports = {

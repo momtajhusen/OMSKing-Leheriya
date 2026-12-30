@@ -58,6 +58,12 @@ const ROLE_DEFAULT_PERMISSIONS = Object.freeze({
   accounts: [P.DASHBOARD_VIEW, P.ORDERS_VIEW, P.FINANCE_VIEW, P.FINANCE_RECONCILE, P.CUSTOMERS_VIEW],
   catalog_manager: [P.DASHBOARD_VIEW, P.CATALOG_VIEW, P.CATALOG_EDIT, P.INVENTORY_VIEW, P.ORDERS_VIEW],
   customer_support: [P.DASHBOARD_VIEW, P.ORDERS_VIEW, P.CUSTOMERS_VIEW, P.RETURNS_APPROVE],
+  staff: [
+    P.ORDERS_VIEW, P.ORDERS_EDIT,
+    P.INVENTORY_VIEW,
+    P.SHIPPING_GENERATE,
+    P.RETURNS_APPROVE, P.CUSTOMERS_VIEW,
+  ],
   vendor: [P.ORDERS_VIEW, P.ORDERS_EDIT, P.SHIPPING_GENERATE],
 });
 
@@ -75,6 +81,7 @@ const TENANT_ROLE_SEED = [
   { code: 'accounts', name: 'Accounts', description: 'Payments and reconciliation' },
   { code: 'catalog_manager', name: 'Catalog Manager', description: 'Products, SKUs, mappings' },
   { code: 'customer_support', name: 'Customer Support', description: 'Orders, customers, returns' },
+  { code: 'staff', name: 'Staff', description: 'Orders and packing. No dashboard, setup or admin.' },
   { code: 'vendor', name: 'Vendor', description: 'Assigned orders and dispatch only' },
 ];
 

@@ -101,6 +101,25 @@ async function packetDocument(req, res) {
   return res.send(doc.buffer);
 }
 
+/** Print pack: Myntra's own label PDF, plus Myntra's own invoice PDF when asked. */
+async function packetPrintPack(req, res) {
+  const tenantId = merchantTenant(req);
+  const packetId = String(req.params.packetId || '');
+  const owned = await Order.exists({ tenantId, 'channelLines.packetId': packetId });
+  if (!owned) throw new HttpError(404, 'Packet not found on any Myntra order');
+  const withInvoice = req.query.withInvoice !== '0' && req.query.withInvoice !== 'false';
+  const label = await myntraDocument(tenantId, packetId, 'label');
+  let buffer = label.buffer;
+  if (withInvoice) {
+    const invoice = await myntraDocument(tenantId, packetId, 'invoice');
+    const { mergePdfBuffers } = require('../lib/mergePdf');
+    buffer = await mergePdfBuffers([label.buffer, invoice.buffer]);
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="myntra-print-${packetId}.pdf"`);
+  return res.send(buffer);
+}
+
 function pushHandler(fn) {
   return async (req, res) => {
     try {
@@ -138,6 +157,7 @@ module.exports = {
   stock,
   pushStock,
   packetDocument,
+  packetPrintPack,
   storefrontCreateOrder,
   storefrontOrderEvent,
   storefrontCreateReturn,

@@ -4,7 +4,7 @@ import { toast } from 'react-hot-toast';
 import api from '../../lib/api';
 import useOrderStore from '../../stores/orderStore';
 import { formatINR, formatDate } from '../../utils/format';
-import { isMyntraChannel, packetIdOf, openMyntraLabelAndInvoice } from '../../lib/channelOrders';
+import { isMyntraChannel, packetIdOf, openMyntraDocument } from '../../lib/channelOrders';
 import { channelIssuesInvoice } from '../../lib/channelInvoice';
 import { downloadPdfBase64 } from '../../lib/orderPrint';
 import { downloadCsv, istDate } from '../../lib/orderMetrics';
@@ -84,9 +84,8 @@ export default function GstInvoicePage() {
     setBusy(order.id);
     try {
       if (isMyntraChannel(order)) {
-        // OMSKing 4×6 Label + Invoice (same design as Shopify packing slip), not Myntra marketplace PDF.
-        await openMyntraLabelAndInvoice(order, { withInvoice: true });
-        toast.success('OMSKing Label + Invoice opened.');
+        await openMyntraDocument(order, 'invoice', { print: false });
+        toast.success('Myntra invoice opened.');
         return;
       }
       const kind = tab === 'notes' ? 'credit' : 'invoice';
@@ -131,7 +130,7 @@ export default function GstInvoicePage() {
         <div>
           <h1 className="text-xl font-bold">GST Invoice</h1>
           <p className="text-muted-foreground">
-            Amazon issues its own tax invoice. Myntra Print / GST open uses OMSKing&apos;s 4×6 Label + Invoice (same packing-slip design as Shopify). Shopify and manual orders are invoiced by OMSKing (invoice no. = Order ID for Shopify).
+            Amazon issues its own tax invoice. Myntra invoices open from the Myntra portal. Shopify and manual orders are invoiced by OMSKing (invoice no. = Order ID for Shopify).
           </p>
         </div>
         <Button variant="outline" onClick={() => {
@@ -267,7 +266,7 @@ export default function GstInvoicePage() {
                         {(isMyntraChannel(order) ? packetIdOf(order) : !channelIssuesInvoice(order)) && (
                           <div className="flex gap-1 justify-end">
                             <Button variant="ghost" size="sm" disabled={busy === order.id} onClick={() => openInvoice(order)}>
-                              {isMyntraChannel(order) ? 'Label + Invoice' : tab === 'notes' ? 'Credit note PDF' : 'PDF'}
+                              {isMyntraChannel(order) ? 'Invoice' : tab === 'notes' ? 'Credit note PDF' : 'PDF'}
                             </Button>
                             {!isMyntraChannel(order) && (
                               <Button variant="ghost" size="sm" disabled={busy === order.id} onClick={() => openInvoice(order, { download: true })}>

@@ -218,6 +218,8 @@ export default function OrdersPage() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [searchQuery, setSearchQuery] = useState(() => searchFromParams(searchParams));
+  const [searching, setSearching] = useState(false);
+  const searchSoftRef = useRef(false);
   const [syncing, setSyncing] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [manifestData, setManifestData] = useState(null);
@@ -233,17 +235,22 @@ export default function OrdersPage() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setQuery(searchQuery.trim());
+      const next = searchQuery.trim();
+      if (next === query) return;
+      searchSoftRef.current = true;
+      setQuery(next);
       setPage(1);
-    }, 300);
+    }, 400);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, query]);
 
-  const loadOrders = async (nextPage = page, { soft } = {}) => {
+  const loadOrders = async (nextPage = page, { soft, search } = {}) => {
     // Soft only when callers opt in (silent auto-pull). Filter/channel clicks hard-load so stale rows do not linger.
     const useSoft = soft === true;
-    if (useSoft) setRefreshing(true);
-    else {
+    if (useSoft) {
+      if (search) setSearching(true);
+      else setRefreshing(true);
+    } else {
       setLoading(true);
       setOrderList([]);
     }
@@ -279,13 +286,16 @@ export default function OrdersPage() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setSearching(false);
     }
   };
 
   useEffect(() => {
     // Wait for channel list once so we do not fetch unfiltered then re-fetch filtered (double load).
     if (!connected.loaded) return;
-    loadOrders(page);
+    const search = searchSoftRef.current;
+    searchSoftRef.current = false;
+    loadOrders(page, search ? { soft: true, search: true } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, activeTab, channelFilter, paymentFilter, sourceFilter, readyFilter, parcelFilter, dateFrom, dateTo, query, connectedKey]);
 
@@ -423,7 +433,7 @@ export default function OrdersPage() {
         }
         toast.success(`Label ready${next.awb ? ` · AWB ${next.awb}` : ''}`);
       }
-      setTabStatus(labelWin, 'Building OMSKing label + invoice…');
+      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
       await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();
@@ -645,10 +655,13 @@ export default function OrdersPage() {
                 <input
                   type="text"
                   placeholder="Order ID, sub-order, or customer"
-                  className="h-9 w-full rounded-lg border border-[hsl(var(--color-border-premium))] bg-[hsl(var(--color-card-bg))] pl-10 pr-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary-blue))]/20"
+                  className="h-9 w-full rounded-lg border border-[hsl(var(--color-border-premium))] bg-[hsl(var(--color-card-bg))] pl-10 pr-9 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[hsl(var(--color-primary-blue))]/20"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {searching ? (
+                  <RefreshCw aria-label="Searching orders" className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                ) : null}
               </div>
             )}
             filters={(

@@ -301,7 +301,7 @@ export default function ShippingPage() {
           return;
         }
       }
-      setTabStatus(labelWin, 'Building OMSKing label + invoice…');
+      setTabStatus(labelWin, 'Fetching Myntra label + invoice…');
       await openMyntraLabelAndInvoice(snap, { window: labelWin, withInvoice: true });
     } catch (err) {
       if (labelWin && !labelWin.closed) labelWin.close();

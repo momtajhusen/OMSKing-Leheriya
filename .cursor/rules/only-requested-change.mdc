@@ -1,0 +1,22 @@
+---
+description: Change only what the user asked; leave stable design and details alone
+alwaysApply: true
+---
+
+# Only the requested change
+
+Do exactly what the user asked. Do not redesign, restyle, or rewrite screens, labels, invoices, or other details that already work.
+
+## Rules
+
+1. Change only the files, fields, and behaviour named in the request.
+2. Leave existing layout, logo, columns, wording, spacing, and print design as they are unless the user asked to change that part.
+3. Do not add nearby fields, columns, or sections "to match" another design unless the user asked for that design.
+4. Do not deploy, commit, push, or change unrelated config unless the user asked.
+5. If a requested fix seems to need a wider change, do the smallest fix and say what you left unchanged.
+
+## Examples
+
+- User: "COD amount dikhao." Add only the collect amount. Do not change logo, table columns, or the rest of the label.
+- User: "logo wapas lao." Restore the logo only. Do not rewrite the label layout.
+- User: "is button ka colour badlo." Change that button only. Do not restyle the page.
