@@ -189,3 +189,20 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Structural fix: Deploy `apps/backend` mein jaakar `pdf-lib` load karta hai, phir repo root par wapas aata hai.
 - Fix applied: Check ka folder theek kiya. Live deploy iske baad.
 - Match: recurring. Wahi pdf-lib deploy, lekin is baar check ka folder galat tha.
+
+## 2026-12-30 — Myntra invoice print ho rahi thi, label nahi aa raha tha
+
+- Date: 2026-12-30
+- Area / component: Myntra Print Label, `/orders/:id/label-invoice`
+- Symptom: GST / Myntra invoice khul rahi thi. Print Label par label nahi aa raha tha. Live warehouse clicks `POST /orders/MYN-.../label-invoice` par 400 de rahe the. Invoice `GET .../packets/.../invoice` 200 aa raha tha.
+- Root cause: Pichhla fix Print Label ko print-pack par le gaya, aur `/label-invoice` ko Myntra ke liye 400 kar diya. Live browser ab bhi purana Print Label chala raha hai, jo seedha `label-invoice` post karta hai. Invoice alag route se aa gayi, label wahi 400 par ruk gaya. Myntra se label PDF manga hi nahi gaya.
+- Files changed: `apps/backend/src/controllers/orders.controller.js`, `apps/backend/tests/myntraPortalDocuments.test.js`, `apps/backend/tests/shopifyFulfill.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: live Myntra orders `MYN-100586861213`, `MYN-100586752796`, `MYN-100586738699`, `MYN-100587003282`. Invoice packets `1000313214918`, `1000313302408`. Wahi 400 har Myntra `label-invoice` click par.
+- Recurrence count: 4
+- Previous-fix completeness: partial. OMSKing apna label banana band ho gaya, invoice portal se aa gayi, lekin purana Print Label request 400 par fail ho raha tha.
+- Difference from prior occurrence: Pehle `pdf-lib` missing tha ya deploy check galat folder se tha. Is baar invoice 200 hai, aur label isliye nahi aaya kyunki `label-invoice` Myntra par refuse ho raha tha.
+- Flag: RECURRING
+- Why previous fix failed: Fix ne purane Print Label ke request ko portal PDF dekar jawab dene ke bajaye refuse kar diya. Live screen wahi request bhejti rahi.
+- Structural fix: Myntra packet wale order par `label-invoice` Myntra ka label PDF aur invoice PDF jodkar wahi print HTML deta hai jo purani screen kholti hai. OMSKing label nahi banta. Packet na ho to 400, koi banaya hua label nahi.
+- Fix applied: Local test mein do Myntra orders ka label-invoice portal PDF ke 2 pages laata hai. Packet ke bina OMS label nahi banta. Live deploy nahi kiya, live Myntra document download nahi kiya.
+- Match: recurring. Wahi Myntra print, lekin is baar invoice aa rahi thi aur label 400 par ruk raha tha.

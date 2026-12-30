@@ -737,8 +737,40 @@ async function generateLabel(req, res) {
   }, shopifyWarning || 'Label generated');
 }
 
+function myntraPacketId(order) {
+  return (order.channelLines || []).find((line) => line.packetId)?.packetId || '';
+}
+
+/** Print HTML the existing label window can open. The bytes are the portal PDF, not a redraw. */
+function myntraPortalPrintHtml(orderNo, pdf) {
+  const title = escapeHtml(`${String(orderNo || 'myntra').replace(/[^\w.-]+/g, '-')}-label-invoice`);
+  const src = `data:application/pdf;base64,${Buffer.from(pdf).toString('base64')}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
+<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0}</style></head>
+<body><iframe title="${title}" src="${src}"></iframe></body></html>`;
+}
+
+async function myntraPortalLabelInvoice(req, res, tenantId, order) {
+  const packetId = myntraPacketId(order);
+  if (!packetId) throw new HttpError(400, 'Myntra has not created a packet for this order yet');
+  const { myntraDocument } = require('../services/myntraSync.service');
+  const withInvoice = req.body?.withInvoice !== false && req.body?.withInvoice !== '0' && req.query?.withInvoice !== '0';
+  const label = await myntraDocument(tenantId, packetId, 'label');
+  let pdf = label.buffer;
+  if (withInvoice) {
+    const invoice = await myntraDocument(tenantId, packetId, 'invoice');
+    const { mergePdfBuffers } = require('../lib/mergePdf');
+    pdf = await mergePdfBuffers([label.buffer, invoice.buffer]);
+  }
+  const dto = await decorateOne(tenantId, order);
+  return successResponse(res, {
+    ...dto,
+    labelHtml: myntraPortalPrintHtml(order.orderNo, pdf),
+  }, 'Myntra portal label ready');
+}
+
 /** Book (if needed) then print Shipway-style Label + Invoice on two 4×6 pages.
- * Amazon and Myntra labels/invoices come from the marketplace portal, not OMSKing HTML.
+ * Amazon labels come from Easy Ship. Myntra label-invoice returns the portal PDF.
  */
 async function generateLabelInvoice(req, res) {
   staffOnly(req);
@@ -749,7 +781,8 @@ async function generateLabelInvoice(req, res) {
     throw new HttpError(400, 'Amazon labels/invoices come from the marketplace. Use Print Label on the Amazon order.');
   }
   if (order.channel === 'Myntra') {
-    throw new HttpError(400, 'Myntra labels and invoices come from the Myntra portal. Use Print Label on the Myntra order.');
+    // Older Print Label still posts here. Return Myntra's own PDF, never an OMSKing redraw.
+    return myntraPortalLabelInvoice(req, res, tenantId, order);
   }
   const subOrderId = req.body?.subOrderId || req.query.subOrderId;
   let shopifyWarning = '';

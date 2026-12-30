@@ -99,12 +99,52 @@ test.after(async () => {
   if (memory) await memory.stop();
 });
 
-test('Myntra label-invoice does not build an OMSKing label or tax invoice', async () => {
+function portalPdfFromHtml(html) {
+  const match = String(html || '').match(/data:application\/pdf;base64,([A-Za-z0-9+/=]+)/);
+  assert.ok(match, 'print HTML must embed the Myntra portal PDF');
+  return Buffer.from(match[1], 'base64');
+}
+
+test('Myntra label-invoice prints the portal label and invoice, not an OMSKing redraw', async () => {
   const { tenant, token } = await company('refuse');
   await myntraOrder(tenant._id, 'MYN-PORTAL-1', 'PKT-PORTAL-1');
+  fetched.length = 0;
   const res = await api('POST', '/api/v1/orders/MYN-PORTAL-1/label-invoice', { token, json: { withInvoice: true } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const html = res.body?.data?.labelHtml || '';
+  assert.doesNotMatch(html, /Ship From|07AAQCP4784P1ZB/);
+  const pdf = await PDFDocument.load(portalPdfFromHtml(html));
+  assert.equal(pdf.getPageCount(), 2);
+  assert.deepEqual(fetched.map((row) => row.type), ['label', 'invoice']);
+  assert.equal(fetched.every((row) => row.packetId === 'PKT-PORTAL-1'), true);
+});
+
+test('a second Myntra order label-invoice also returns that packet portal PDF', async () => {
+  const { tenant, token } = await company('second');
+  await myntraOrder(tenant._id, 'MYN-PORTAL-1B', 'PKT-PORTAL-1B');
+  fetched.length = 0;
+  const res = await api('POST', '/api/v1/orders/MYN-PORTAL-1B/label-invoice', { token, json: { withInvoice: true } });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const pdf = await PDFDocument.load(portalPdfFromHtml(res.body?.data?.labelHtml));
+  assert.equal(pdf.getPageCount(), 2);
+  assert.deepEqual(fetched.map((row) => row.packetId), ['PKT-PORTAL-1B', 'PKT-PORTAL-1B']);
+});
+
+test('Myntra label-invoice without a packet does not invent an OMSKing label', async () => {
+  const { tenant, token } = await company('nopacket');
+  await Order.create({
+    tenantId: tenant._id,
+    orderNo: 'MYN-PORTAL-NOPKT',
+    channel: 'Myntra',
+    source: 'channel_api',
+    status: 'New',
+    channelLines: [{ sku: 'LEHKCPC21309(1)' }],
+    items: [{ sku: 'LEHKCPC21309(1)', qty: 1 }],
+  });
+  fetched.length = 0;
+  const res = await api('POST', '/api/v1/orders/MYN-PORTAL-NOPKT/label-invoice', { token, json: { withInvoice: true } });
   assert.equal(res.status, 400, JSON.stringify(res.body));
-  assert.match(res.body.message, /Myntra portal/);
+  assert.match(res.body.message, /packet/i);
   assert.equal(res.body?.data?.labelHtml, undefined);
   assert.equal(fetched.length, 0);
 });
