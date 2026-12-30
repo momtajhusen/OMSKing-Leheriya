@@ -237,3 +237,17 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Structural fix: `omsking-backend` ko usi path se dubara start kiya aur `pm2 save` kiya. Jab tak server par koi `pm2 stop` ya `pm2 delete` chala raha hai, yeh phir gir sakta hai. App crash fix nahi hai.
 - Fix applied: Sirf `omsking-backend` start kiya. 60 second baad online, restarts 0. Local aur public health 200, Mongo connected, port 5005. Baaki stopped apps, Mongo, aur nginx nahi chhede.
 - Match: recurring. Wahi 502, lekin is baar process dump se bhi hat chuka tha.
+
+## 2026-12-30 — Inventory stock fix live deploy
+
+- Date: 2026-12-30
+- Area / component: live VPS deploy, Products Offline and Virtual stock
+- Symptom: Stock fix local tha. Live Products par `LEHE3099` ka inventory row nahi tha. Deploy se pehle live API phir band thi, kyunki 13:24 UTC par `omsking-backend` dubara stop ho gaya tha.
+- Root cause: Code commit nahi hua tha, isliye live server purana catalog pull chala raha tha. Process phir PM2 se gayab mila.
+- Files changed: `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: live `LEHE3099` — inventory rows abhi nahi mile
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Fix applied: Commit `0726f3f` push hua. Deploy backend success. Live HEAD `0726f3f`. `omsking-backend` start karke deploy ne restart kiya. Public health 200. Live stock pull nahi chalaya, isliye Products par purana 0 abhi reh sakta hai.
+- Match: deploy of the local stock fix.
