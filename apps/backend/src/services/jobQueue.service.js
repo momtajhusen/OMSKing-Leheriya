@@ -386,7 +386,8 @@ async function pullCatalogJob(job) {
   const { pullChannel } = require('./catalogPull.service');
   try {
     const summary = await pullChannel(job.tenantId, job.triggeredByUserId, job.channel);
-    const text = `${job.channel} catalog: ${summary.created} created, ${summary.autoMapped} auto-mapped, ${summary.unmapped} unmapped.`;
+    const stockBit = summary.stockCreated ? `, stock rows ${summary.stockCreated}` : '';
+    const text = `${job.channel} catalog: ${summary.created} created, ${summary.autoMapped} auto-mapped, ${summary.unmapped} unmapped${stockBit}.`;
     await IntegrationJob.updateOne(
       { _id: job._id },
       {

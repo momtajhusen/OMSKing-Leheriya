@@ -206,3 +206,34 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Structural fix: Myntra packet wale order par `label-invoice` Myntra ka label PDF aur invoice PDF jodkar wahi print HTML deta hai jo purani screen kholti hai. OMSKing label nahi banta. Packet na ho to 400, koi banaya hua label nahi.
 - Fix applied: Local test mein do Myntra orders ka label-invoice portal PDF ke 2 pages laata hai. Packet ke bina OMS label nahi banta. Live deploy nahi kiya, live Myntra document download nahi kiya.
 - Match: recurring. Wahi Myntra print, lekin is baar invoice aa rahi thi aur label 400 par ruk raha tha.
+
+## 2026-12-30 — Products par Offline aur Virtual stock 0-0 dikh raha tha
+
+- Date: 2026-12-30
+- Area / component: Products catalog, Shopify catalog pull, Offline WH-001, Virtual WH-002
+- Symptom: Products page par Offline aur Virtual dono 0 dikh rahe the. Screenshot ke SKU `LEHE3099`, `LEHE3098`, `LEHE3097` par bhi 0-0 tha. Purane SKU jin ke inventory rows pehle se the, unka stock dikh raha tha.
+- Root cause: Shopify catalog pull mapping ke baad ruk jata tha, location stock OMS warehouse mein nahi likhta tha. Leheriya ki inventory authority Shopify hai, isliye opening-stock import 403 deta hai. Shopify-master sync sirf Location A padhta tha, Virtual WH-002 nahi.
+- Files changed: `apps/backend/src/services/catalogPull.service.js`, `apps/backend/src/services/inventoryPush.service.js`, `apps/backend/src/services/jobQueue.service.js`, `apps/backend/tests/catalogStockPull.test.js`, `apps/backend/tests/inventoryPush.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: Local Leheriya. Check kiye `LEHE3099` Offline 1 Virtual 0, `LEHE3098` Offline 1 Virtual 0, `LEH-KDS467` Offline 0 Virtual 1000. Products page 1 ke 52 variants mein koi 0-0 nahi raha. 34 Myntra-only masters ka Shopify listing nahi hai, un par Shopify stock nahi aaya.
+- Recurrence count: 1
+- Previous-fix completeness: none
+- Difference from prior occurrence: N/A
+- Fix applied: Catalog pull ke baad Shopify master tenant dono mapped locations ka on-hand padhkar WH-001 aur WH-002 likhta hai. Local Leheriya par wohi pull chalaya. Products page aur API dono par stock dikha. Tests 22/22. Deploy nahi.
+- Match: new issue.
+
+## 2026-12-30 — Live API 502 chauthi baar, omsking-backend PM2 se hata
+
+- Date: 2026-12-30
+- Area / component: live VPS, PM2, OMSKing API
+- Symptom: Admin page 200 de raha tha, lekin `https://omskingapi.codersalpha.com/api/v1/health` aur login 502 Bad Gateway de rahe the. Port 5005 band tha.
+- Root cause: 13:01:34 UTC par `omsking-backend` ko SIGINT se stop kiya gaya, crash nahi. Root history mein `pm2 stop omsking-backend`, `pm2 delete 0`, aur `pm2 save` hai. Save ke baad dump mein `omsking-backend` nahi raha. Root console `pts/0` 12:42 UTC se khula tha. Mongo aur nginx active the.
+- Files changed: `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: N/A — poori live API
+- Recurrence count: 4
+- Previous-fix completeness: partial. Pichhla start aur `pm2 save` process ko wapas laya, lekin baad mein stop, delete, aur save ne use list aur dump dono se hata diya.
+- Difference from prior occurrence: Teesri baar process delete ke baad `pm2 start omsking-backend` "Script not found" deta tha. Is baar bhi process list mein nahi tha, aur dump mein bhi naam nahi bacha.
+- Flag: RECURRING
+- Why previous fix failed: `pm2 save` sirf us waqt ki list rakhta hai. Uske baad root console ne process stop aur delete karke dubara save kiya, isliye API band reh gayi.
+- Structural fix: `omsking-backend` ko usi path se dubara start kiya aur `pm2 save` kiya. Jab tak server par koi `pm2 stop` ya `pm2 delete` chala raha hai, yeh phir gir sakta hai. App crash fix nahi hai.
+- Fix applied: Sirf `omsking-backend` start kiya. 60 second baad online, restarts 0. Local aur public health 200, Mongo connected, port 5005. Baaki stopped apps, Mongo, aur nginx nahi chhede.
+- Match: recurring. Wahi 502, lekin is baar process dump se bhi hat chuka tha.

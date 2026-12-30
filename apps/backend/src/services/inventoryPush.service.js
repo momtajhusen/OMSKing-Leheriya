@@ -119,25 +119,29 @@ async function pushShopify() {
 async function pullShopifyMaster(tenantId, userId, masterSkuId, qty, deps) {
   const creds = await require('./shopifyAuth.service').shopifyCreds(tenantId);
   const mapping = qty.mappings.find((row) => row.channel === 'shopify');
-  const location = qty.shopify.find((row) => row.primary) || qty.shopify[0];
-  if (!mapping || !location) {
+  const locations = (qty.shopify || []).filter((row) => /^\d+$/.test(String(row.locationId || '')) && row.warehouseId);
+  if (!mapping || !locations.length) {
     const err = new Error('Shopify location qty was not read. A synced listing and Location A are required.');
     err.terminal = true;
     throw err;
   }
-  const available = await shopify.readLocationAvailable(creds, {
-    variantId: mapping.channelVariantId,
-    locationId: location.locationId,
-    request: deps.shopifyRequest,
-  });
   const { setChannelAvailable } = require('./inventory.service');
-  await setChannelAvailable(tenantId, userId, {
-    masterSkuId,
-    warehouseId: location.warehouseId,
-    available,
-    reason: 'Shopify is inventory master. Location A wrote WH-001.',
-  });
-  return `Shopify Location A available ${available} wrote ${location.warehouseCode}. Amazon and Myntra follow that qty. Shopify was not pushed.`;
+  const written = [];
+  for (const location of locations) {
+    const available = await shopify.readLocationAvailable(creds, {
+      variantId: mapping.channelVariantId,
+      locationId: location.locationId,
+      request: deps.shopifyRequest,
+    });
+    await setChannelAvailable(tenantId, userId, {
+      masterSkuId,
+      warehouseId: location.warehouseId,
+      available,
+      reason: `Shopify is inventory master. Location wrote ${location.warehouseCode || 'warehouse'}.`,
+    });
+    written.push(`${location.warehouseCode || 'warehouse'} ${available}`);
+  }
+  return `Shopify stock wrote ${written.join(', ')}. Amazon and Myntra follow that qty. Shopify was not pushed.`;
 }
 
 const SHOPIFY_DECREMENT_CHANNELS = ['amazon', 'myntra'];

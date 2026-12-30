@@ -209,6 +209,8 @@ test('Shopify inventory master reads Location A into WH-001 and does not push Sh
   assert.equal(shopify.calls.some((call) => call.url.includes('/inventory_levels/set')), false);
   const balance = await Inventory.findOne({ tenantId: tenant._id, warehouseId: physical._id, masterSkuId: sku._id });
   assert.equal(balance.physicalQty, 7);
+  const virtualBalance = await Inventory.findOne({ tenantId: tenant._id, warehouseId: (await ensureDefaultWarehouses(tenant._id)).virtual._id, masterSkuId: sku._id });
+  assert.equal(virtualBalance.virtualQty, 7);
   const queued = await IntegrationJob.find({
     tenantId: tenant._id,
     status: 'queued',
