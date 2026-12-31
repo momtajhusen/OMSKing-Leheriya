@@ -251,3 +251,55 @@ Same ya similar issue 2nd time aaye to `RECURRING` likho, recurrence count badha
 - Difference from prior occurrence: N/A
 - Fix applied: Commit `0726f3f` push hua. Deploy backend success. Live HEAD `0726f3f`. `omsking-backend` start karke deploy ne restart kiya. Public health 200. Live stock pull nahi chalaya, isliye Products par purana 0 abhi reh sakta hai.
 - Match: deploy of the local stock fix.
+
+## 2026-12-30 — Live Inventory par stock abhi bhi 0 dikh raha tha
+
+- Date: 2026-12-30
+- Area / component: live Inventory page, Shopify location stock, WH-001, WH-002
+- Symptom: Live Inventory page par pehli rows On hand, Available, aur ATS 0 dikha rahi thin, status Not received. KPI On hand 9183 tha. Screenshot ke product Pure Modal Silk Heavy Bandhej Dupatta the.
+- Root cause: Code live aa gaya tha, lekin live Mongo mein Shopify location stock nahi likha gaya. Catalog pull deploy ke baad nahi chala. Isliye `LEHE3099` aur `15723` jaise SKU ke inventory rows missing the, aur page 0 dikhata tha.
+- Files changed: `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: live Leheriya. Check kiye `15723` WH-002 99, `LEHE3099` WH-001 1 / WH-002 0, `LEH-KDS467` WH-002 1000. Pull ke baad inventory rows 31581, On hand 9722912.
+- Recurrence count: 2
+- Previous-fix completeness: partial. Local stock pull aur code deploy ho gaye, lekin live stock pull nahi hua, isliye live page 0 dikhati rahi.
+- Difference from prior occurrence: Pehle local Products 0-0 the. Is baar live Inventory page 0 aur Not received dikha rahi thi, kyunki live rows nahi bhare gaye.
+- Flag: RECURRING
+- Why previous fix failed: Deploy ne naya pull code server par rakha, lekin purane live rows ko Shopify se nahi bhara.
+- Structural fix: Live par dono Shopify locations ka on-hand padhkar WH-001 aur WH-002 likha. Agla catalog pull bhi yahi karega.
+- Fix applied: Live pull ne 31578 warehouse rows likhe. `15723` Shopify virtual on-hand 99 se match. `LEHE3099` Offline 1. Public health 200. Page refresh ke baad naya stock dikhega.
+- Match: recurring. Wahi 0 stock, lekin is baar live data nahi bhara gaya tha.
+
+## 2026-12-31 — Live API 502 paanchvi baar, root session se `pm2 delete omsking-backend`
+
+- Date: 2026-12-31
+- Area / component: live VPS, PM2, OMSKing API
+- Symptom: Public health phir 502. `omsking-backend` PM2 list mein nahi tha. Mongo, Redis aur nginx active the.
+- Root cause: 2026-12-30 14:04:30 UTC par `omsking-backend` ko haath se delete kiya gaya. Root history ke end mein teen baar `pm2 delete omsking-backend` aur `pm2 save` hai. Yeh commands 12:42–14:47 UTC ke root password session (IP 212.70.110.214) mein chale. Subah ke stops hosting web console (169.254.0.1) se hue the, jab `oarfex` chhodkar baaki apps stop kiye gaye. Koi cron ya timer process ko nahi rokta. App crash nahi hua.
+- Correction: Pichhli entry mein `pm2 delete 0` ko 13:01 ka stop bataya tha. Woh command 08:40 ke stop ka tha.
+- Files changed: `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: N/A — poori live API lagbhag 9.5 ghante band rahi
+- Recurrence count: 5
+- Previous-fix completeness: partial. Start ne API wapas chalu ki, lekin root access wala vyakti use phir delete karta raha.
+- Difference from prior occurrence: Is baar command aur session dono confirm hue. CPU record dikhata hai ki OMSKing chalne par server CPU zyadatar 50–80% aur band hone par 1–10% rehta tha. Subah CPU steal 60% se upar tha.
+- Flag: RECURRING
+- Why previous fix failed: Sirf restart kiya gaya. Kis session se aur kaunsi command se process hata, yeh confirm nahi hua tha.
+- Structural fix: Code ya watchdog se yeh theek nahi hoga, kyunki root access wala vyakti jaan-boojhkar delete kar raha hai. Server owner se baat karke OMSKing chalane ki anumati leni hogi ya alag VPS par shift karna hoga. Background jobs ka CPU load kam karna alag kaam hai.
+- Fix applied: Sirf `omsking-backend` start kiya aur `pm2 save` kiya. Lagbhag 1 minute baad online, restarts 0, Mongo connected, public health 200.
+- Match: recurring. Wahi 502, is baar manual delete confirm hua.
+
+## 2026-12-31 — Myntra Print Label par `i.info is not a function`
+
+- Date: 2026-12-31
+- Area / component: admin Myntra Print Label, react-hot-toast, Order detail, Orders list, Shipping
+- Symptom: Live order `MYN-100589052533` par Print Label dabane ke baad label nahi aaya. Screen par kai baar error dikha: `i.info is not a function`. Packet ke bina wale order par click API tak nahi pahuncha.
+- Root cause: Packet na hone par Print Label `toast.info(...)` call karta hai. `react-hot-toast` mein `info` method nahi hai, sirf `toast()`, `success`, `error`, `loading` hain. Call throw karti hai, catch `err.message` toast kar deta hai, aur Myntra ready-to-dispatch start hi nahi hota. Live bundle `OrderDetailPage-BVmLNQ2o.js` mein wahi `i.info("Myntra se packet ban raha hai...")` hai. Yahi call Orders aur Shipping par bhi thi. `Toast.jsx` ka `info` helper bhi `toast.info` call karta tha.
+- Files changed: `apps/admin/src/pages/admin/OrderDetailPage.jsx`, `apps/admin/src/pages/admin/OrdersPage.jsx`, `apps/admin/src/pages/admin/ShippingPage.jsx`, `apps/admin/src/components/ui/Toast.jsx`, `apps/admin/src/lib/toastApi.test.js`, `ISSUE-LOG.md`
+- Affected orders / SKUs / entities: live `MYN-100589052533` (Packed, AWB blank). Local check `MYN-100555332887` aur `MYN-100587159172`, dono ke Myntra line par packet khaali. Packet pehle se ho to yeh toast call nahi chalti.
+- Recurrence count: 5
+- Previous-fix completeness: complete. Pichhla fix purane `label-invoice` request ko Myntra portal PDF de raha tha. Is baar request us route tak gayi hi nahi.
+- Difference from prior occurrence: Pehle invoice aa rahi thi aur label `label-invoice` 400 par ruk raha tha. Is baar toast `i.info is not a function` hai, aur label click ke baad koi ship ya label request nahi gayi.
+- Flag: RECURRING
+- Why previous fix failed: Pichhle tests portal PDF aur Print Label ke request path ko check karte the. `toast.info` ko check nahi kiya. Jis order par packet pehle se tha, Print Label yeh call skip kar deta tha, isliye woh check pass ho sakta tha. Packet na hone par naya Print Label isi call par ruk jata hai.
+- Structural fix: Packing notice ab `toast()` se aati hai, jo library deta hai. Test har admin `toast.*` call ko un methods se milata hai jo `react-hot-toast` par sach mein hain, taaki `toast.info` wapas na aa sake.
+- Fix applied: Teen Print Label screens aur toast helper se `toast.info` hata diya. Local par do bina-packet Myntra orders aur Orders list par Print Label dabaya. Toast `Myntra se packet ban raha hai` aaya, `info is not a function` nahi aaya. Ship request mock par ruki, Myntra ready-to-dispatch nahi chalaya. Tests 74/74, admin build pass. Live admin deploy nahi kiya, isliye live screen par purana bundle abhi yahi error de sakta hai.
+- Match: recurring. Wahi Myntra Print Label, lekin is baar wajah missing `toast.info` hai.

@@ -281,7 +281,7 @@ export default function ShippingPage() {
       };
       if (!packetIdOf(snap)) {
         setTabStatus(labelWin, 'Packing on Myntra (ready-to-dispatch)… this can take a minute');
-        toast.info('Myntra se packet ban raha hai — naya tab band mat karo');
+        toast('Myntra se packet ban raha hai — naya tab band mat karo');
         const next = await shipOnMarketplace(order.id);
         if (next?.error) {
           if (labelWin && !labelWin.closed) labelWin.close();
